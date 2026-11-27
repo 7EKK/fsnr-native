@@ -4,23 +4,50 @@
 #include <SDL.h>
 Vfs g_vfs;
 
+#ifdef __vita__
+#include <psp2/io/fcntl.h>
+struct PakFile { SceUID fd; };
+static PakFile* pfOpen(const char* path) {
+    SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    return fd < 0 ? nullptr : new PakFile{fd};
+}
+static uint64_t pfSize(PakFile* f) { SceOff e = sceIoLseek(f->fd, 0, SCE_SEEK_END); return e < 0 ? 0 : (uint64_t)e; }
+static bool pfRead(PakFile* f, uint64_t off, void* dst, size_t n) {
+    uint8_t* d = (uint8_t*)dst;
+    while (n) {
+        int r = sceIoPread(f->fd, d, n > (1u << 24) ? (1u << 24) : n, (SceOff)off);
+        if (r <= 0) return false;
+        d += r; off += (uint64_t)r; n -= (size_t)r;
+    }
+    return true;
+}
+static void pfClose(PakFile* f) { sceIoClose(f->fd); delete f; }
+#else
+struct PakFile { FILE* f; };
+static PakFile* pfOpen(const char* path) { FILE* f = fopen(path, "rb"); return f ? new PakFile{f} : nullptr; }
+static uint64_t pfSize(PakFile* f) { fseeko(f->f, 0, SEEK_END); return (uint64_t)ftello(f->f); }
+static bool pfRead(PakFile* f, uint64_t off, void* dst, size_t n) {
+    return fseeko(f->f, (off_t)off, SEEK_SET) == 0 && fread(dst, 1, n, f->f) == n;
+}
+static void pfClose(PakFile* f) { fclose(f->f); delete f; }
+#endif
+
 // little endian: "FSNRVPAK" u32 version u32 nFiles u32 nAssets u64 indexOff | data | index
 //   file:  u16 len, path, u64 off, u32 size, u16 ow, u16 oh
 //   asset: u16 len, name (lower case), u8 len, ext, u64 off, u32 size, f32 scale, u16 ow, u16 oh
 bool Vfs::mountPak(const std::string& path) {
-    FILE* f = fopen(path.c_str(), "rb");
+    PakFile* f = pfOpen(path.c_str());
     if (!f) return false;
     uint8_t h[28];
-    if (fread(h, 1, 28, f) != 28 || memcmp(h, "FSNRVPAK", 8)) { fclose(f); return false; }
+    if (!pfRead(f, 0, h, 28) || memcmp(h, "FSNRVPAK", 8)) { LOGE("%s: not a vita pak", path.c_str()); pfClose(f); return false; }
     auto u16 = [](const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; };
     auto u32 = [](const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; };
     auto u64 = [&](const uint8_t* p) { return (uint64_t)u32(p) | (uint64_t)u32(p + 4) << 32; };
     uint32_t nf = u32(h + 12), na = u32(h + 16); uint64_t io = u64(h + 20);
-    fseeko(f, 0, SEEK_END); uint64_t end = (uint64_t)ftello(f);
-    if (io > end) { fclose(f); return false; }
+    uint64_t end = pfSize(f);
+    if (io > end) { LOGE("%s: index at %llu past end %llu (truncated copy?)", path.c_str(), (unsigned long long)io, (unsigned long long)end); pfClose(f); return false; }
     Bytes idx((size_t)(end - io));
-    fseeko(f, (off_t)io, SEEK_SET);
-    if (fread(idx.data(), 1, idx.size(), f) != idx.size()) { fclose(f); return false; }
+    if (!pfRead(f, io, idx.data(), idx.size())) { LOGE("%s: index read failed", path.c_str()); pfClose(f); return false; }
     const uint8_t* p = idx.data(); const uint8_t* e = p + idx.size();
     for (uint32_t i = 0; i < nf && p + 2 <= e; i++) {
         uint32_t l = u16(p); p += 2;
@@ -46,8 +73,7 @@ bool Vfs::mountPak(const std::string& path) {
 bool Vfs::readPak(uint64_t off, uint32_t size, Bytes& out) {
     std::lock_guard<std::mutex> lk(pakMu);
     out.resize(size);
-    if (fseeko(pak, (off_t)off, SEEK_SET) != 0) return false;
-    return fread(out.data(), 1, size, pak) == size;
+    return pfRead(pak, off, out.data(), size);
 }
 
 bool Vfs::origSize(const std::string& path, int& w, int& h) const {

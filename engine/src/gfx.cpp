@@ -124,12 +124,24 @@ bool Gfx::init() {
     flags |= SDL_WINDOW_FULLSCREEN;
 #endif
     int ww = 1280, wh = 720;
+#ifdef __vita__
+    ww = 960; wh = 544;                   // SDL maps a 1280-wide window to the 1280x725 PS TV / Sharpscale mode, which a Vita panel rejects
+#endif
     if (const char* s = SDL_getenv("FSNR_WINDOW")) sscanf(s, "%dx%d", &ww, &wh);
+#ifdef __vita__
+    flags = 0;                            // the SDL window only delivers input; vitaGL owns the display
+#endif
     win = SDL_CreateWindow("fsnr-native", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, flags);
     if (!win) { LOGE("window: %s", SDL_GetError()); return false; }
+#ifdef __vita__
+    bool vitaGlInit();
+    if (!vitaGlInit()) return false;
+    drawableW = 960; drawableH = 544;
+#else
     ctx = SDL_GL_CreateContext(win);
     if (!ctx) { LOGE("GL context: %s", SDL_GetError()); return false; }
     SDL_GL_SetSwapInterval(1);
+#endif
 #ifdef __ANDROID__
     stretch = true;
 #endif
@@ -313,7 +325,9 @@ void Gfx::letterbox(int& x, int& y, int& w, int& h) const {
 }
 
 void Gfx::present() {
+#ifndef __vita__
     SDL_GL_GetDrawableSize(win, &drawableW, &drawableH);
+#endif
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, drawableW, drawableH);
     glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
@@ -321,7 +335,11 @@ void Gfx::present() {
     glViewport(x, y, w, h);
     tw = W; th = H; curTarget = nullptr;
     drawEx(*frame, nullptr, SDL_FRect{0, 0, (float)W, (float)H}, Rgba{}, Blend::None);
+#ifdef __vita__
+    vglSwapBuffers(GL_FALSE);
+#else
     SDL_GL_SwapWindow(win);
+#endif
 }
 
 void Gfx::windowToLogicalF(float wx, float wy, float& lx, float& ly) const {

@@ -49,16 +49,15 @@ Linux build, 1920x1080 (the Android build looks the same):
 Known gaps: CG variant picker in the picture gallery, some PC timing values are estimates (rewind
 hold, release-build skip speed), not every effect is pixel-identical to the PC.
 
-### PS Vita: **experimental, not yet confirmed on hardware**
+### PS Vita: **experimental, runs on hardware**
 
-The Vita build compiles and packages, and its data path (half-resolution assets, reduced render targets)
-is verified on Linux to look the same as the full-resolution game at the Vita's resolution. It has **not
-yet been run on a real console**; graphics start-up, the H.264 movie player and performance are untested.
-Vita3K cannot run it: the build uses the PVR_PSP2 GLES2 driver, which Vita3K does not emulate.
+Boots and plays on a PS Vita 1000 (firmware 3.73). Rendering goes through vitaGL; the data set uses
+half-resolution assets and render targets, verified on Linux to look the same as the full-resolution game at
+the Vita's resolution. Not yet tested much: performance across the whole game, movies, long sessions.
 
 | Area | State |
 |---|---|
-| VitaSDK build (SDL2 + PVR_PSP2 OpenGL ES 2), VPK with LiveArea | builds (driver supplied by the user) |
+| VitaSDK build (SDL2 for input/audio + vitaGL), VPK with LiveArea | runs on hardware |
 | `vita.pak`: images pre-scaled to the 960x544 screen, decrypted, one file (4.6 GB) | built and checked on Linux |
 | Render targets at 960x540 instead of 1920x1080 | checked on Linux (same image at Vita resolution) |
 | Movies: 960x540 H.264 through the hardware decoder (SceAvPlayer) | written, untested |
@@ -106,7 +105,9 @@ Controllers follow the PC button guide.
 
 ## Install: PS Vita (experimental)
 
-Requirements: a Vita on HENkaku / Ensō with VitaShell, ≈5 GB free on `ux0:`.
+Requirements: a Vita on HENkaku / Ensō with VitaShell, ≈5 GB free on `ux0:`, and the decrypted shader compiler
+`ur0:data/libshacccg.suprx` (the same file every vitaGL port needs; if another vitaGL game already runs on your
+Vita, you have it).
 
 1. Build the Vita data on your PC (≈10 minutes, needs ≈13 GB of temporary space):
    ```sh
@@ -118,13 +119,8 @@ Requirements: a Vita on HENkaku / Ensō with VitaShell, ≈5 GB free on `ux0:`.
    ux0:data/fsnr/vita.pak
    ux0:data/fsnr/movie/op01.mp4 op02.mp4 op03.mp4 logomv_h.mp4
    ux0:data/fsnr/fsnr.keys
-   ux0:data/fsnr/module/*.suprx        (step 3)
    ```
-3. Get the GPU driver: download `PSVita_Release.zip` from the official
-   [PVR_PSP2 releases](https://github.com/GrapheneCt/PVR_PSP2/releases) (it is not redistributed here) and copy
-   `libgpu_es4_ext.suprx`, `libIMGEGL.suprx`, `libGLESv1_CM.suprx`, `libGLESv2.suprx` and `libpvrPSP2_WSEGL.suprx` to
-   `ux0:data/fsnr/module/`.
-4. Install `fsnr-native-vita-<version>.vpk` from [Releases](../../releases) with VitaShell.
+3. Install `fsnr-native-vita-<version>.vpk` from [Releases](../../releases) with VitaShell.
    Saves go to `ux0:data/fsnr/saves/`, a log to `ux0:data/fsnr/fsnr.log` (please attach it to bug reports).
 
 ## Building
@@ -141,9 +137,9 @@ Enter / Space / click advance, Ctrl skip, A auto, Esc / right-click menu.
 (`-Pabis=arm64-v8a,x86_64` for emulators).
 
 **PS Vita** ([VitaSDK](https://vitasdk.org)):
-1. Install [PVR_PSP2](https://github.com/GrapheneCt/PVR_PSP2/releases): copy its `include/` into
-   `$VITASDK/arm-vita-eabi/include`, the `vitasdk_stubs.zip` libraries into `$VITASDK/arm-vita-eabi/lib`, and
-   unpack `PSVita_Release.zip` somewhere (only needed for `-DFSNR_BUNDLE_PVR=ON`).
+1. Install the GPU libraries into the SDK: `vdpm install taihen SceShaccCgExt`, then `make install` in
+   [math-neon](https://github.com/Rinnegatamante/math-neon), [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK) and
+   [vitaGL](https://github.com/Rinnegatamante/vitaGL) (`make NO_SPLASHSCREEN=1 install`).
 2. Build zlib for the Vita into `$VITASDK/arm-vita-eabi` (`libz.a`, `zlib.h`, `zconf.h`).
 3. ```sh
    cmake -S engine -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake \
@@ -151,8 +147,6 @@ Enter / Space / click advance, Ctrl skip, A auto, Esc / right-click menu.
          -DZLIB_INCLUDE_DIR=$VITASDK/arm-vita-eabi/include
    cmake --build build-vita -j                       # -> build-vita/fsnr.vpk
    ```
-   The driver modules are loaded from `ux0:data/fsnr/module/`. For a personal build you can pack them into the VPK
-   with `-DFSNR_BUNDLE_PVR=ON` (do not distribute such a VPK).
 
 ## Tools
 
@@ -172,5 +166,7 @@ File format notes: [docs/FORMATS.md](docs/FORMATS.md).
 - [SDL2](https://libsdl.org) and SDL_image / SDL_mixer / SDL_ttf (zlib licence), libtheora / libogg (BSD), stb_vorbis,
   libwebp, FreeType, zlib.
 - Cantarell font (SIL OFL) for the achievements page.
-- PS Vita: [VitaSDK](https://vitasdk.org), [PVR_PSP2](https://github.com/GrapheneCt/PVR_PSP2) by GrapheneCt
-  (GLES2 driver; not bundled, downloaded by the user).
+- PS Vita: [VitaSDK](https://vitasdk.org); [vitaGL](https://github.com/Rinnegatamante/vitaGL) and
+  [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK) by Rinnegatamante (LGPL-3.0, statically linked: the
+  complete source of this program is in this repository, so you can relink against a modified vitaGL),
+  [math-neon](https://github.com/Rinnegatamante/math-neon) (MIT), SceShaccCgExt (LGPL-2.1), taiHEN stubs (MIT).

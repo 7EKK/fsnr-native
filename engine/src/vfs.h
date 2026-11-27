@@ -28,7 +28,7 @@ private:
     bool mountArchive(const std::string& path);
     bool mountPak(const std::string& path);
     bool readPak(uint64_t off, uint32_t size, Bytes& out);
-    FILE* pak = nullptr; std::mutex pakMu;
+    struct PakFile* pak = nullptr; std::mutex pakMu;   // 64-bit offsets: vita.pak is > 4 GiB and Vita newlib has a 32-bit off_t
     std::unordered_map<std::string, PakEntry> pakFiles;
     std::vector<std::unique_ptr<FpdArchive>> archives;
     std::unordered_map<std::string, std::pair<FpdArchive*, FpdEntry>> files;

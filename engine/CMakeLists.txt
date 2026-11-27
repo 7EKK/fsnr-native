@@ -10,7 +10,7 @@ endif()
 set(TP ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 if(VITA)
   include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
-  set(VIDEO_VITA_PVR ON CACHE BOOL "" FORCE)      # real GLES2 driver (PVR_PSP2) -> our GLSL shaders run as-is
+  set(VIDEO_VITA_PVR OFF CACHE BOOL "" FORCE)     # rendering goes through vitaGL; the SDL window only provides input
   set(SDL_OPENGL OFF CACHE BOOL "" FORCE)
   set(CMAKE_POSITION_INDEPENDENT_CODE OFF CACHE BOOL "" FORCE)   # SDL2_mixer turns it on; vita-elf-create rejects GOT relocs
 endif()
@@ -103,29 +103,16 @@ if(ANDROID)
   target_link_libraries(${APP} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL2::SDL2-static>" log android GLESv2 OpenSLES)
 elseif(VITA)
   target_link_libraries(${APP} PRIVATE SDL2::SDL2main SDL2::SDL2-static
-    libGLESv2_stub_weak libIMGEGL_stub_weak libgpu_es4_ext_stub_weak
+    vitaGL vitashark SceShaccCgExt taihen_stub SceShaccCg_stub mathneon
     SceAvPlayer_stub SceKernelDmacMgr_stub SceAppMgr_stub SceAppUtil_stub SceCommonDialog_stub SceIme_stub
     SceSysmodule_stub ScePower_stub SceTouch_stub SceMotion_stub SceHid_stub SceAudio_stub SceAudioIn_stub
     SceCtrl_stub SceDisplay_stub SceGxm_stub SceIofilemgr_stub SceKernelThreadMgr_stub pthread m)
   set(VITA_APP_NAME "fsnr-native")
   set(VITA_TITLEID "FSNR00001")
   set(VITA_VERSION "00.10")
-  set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")   # extended main memory budget
-  set(PVR_PSP2_DIR "$ENV{HOME}/vitasdk-src/pvr/rel" CACHE PATH "PVR_PSP2 release modules (PSVita_Release.zip from GrapheneCt/PVR_PSP2)")
-  set(PVR ${PVR_PSP2_DIR})
   vita_create_self(eboot.bin fsnr UNSAFE)
-  # The PVR_PSP2 driver modules are not redistributable (no licence): by default users copy them to
-  # ux0:data/fsnr/module/. -DFSNR_BUNDLE_PVR=ON packs them into a VPK for personal use only.
-  option(FSNR_BUNDLE_PVR "Pack the PVR_PSP2 modules from PVR_PSP2_DIR into the VPK (personal builds only)" OFF)
-  set(PVR_FILES)
-  if(FSNR_BUNDLE_PVR)
-    foreach(m libgpu_es4_ext libIMGEGL libGLESv1_CM libGLESv2 libpvrPSP2_WSEGL)
-      list(APPEND PVR_FILES FILE ${PVR}/${m}.suprx module/${m}.suprx)
-    endforeach()
-  endif()
   vita_create_vpk(fsnr.vpk ${VITA_TITLEID} eboot.bin
     VERSION ${VITA_VERSION} NAME ${VITA_APP_NAME}
-    ${PVR_FILES}
     FILE ${CMAKE_CURRENT_SOURCE_DIR}/vita/sce_sys sce_sys)
 else()
   target_link_libraries(${APP} PRIVATE SDL2::SDL2main SDL2::SDL2-static GLESv2)

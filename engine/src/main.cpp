@@ -47,6 +47,7 @@ static int SDLCALL lifecycleWatch(void*, SDL_Event* e) {
 
 #ifdef __vita__
 void vitaPlatformInit();
+void vitaLogMemory(const char* when);
 #endif
 
 static void fatal(const std::string& msg) {
@@ -58,12 +59,6 @@ int main(int argc, char** argv) {
 #ifdef __vita__
     vitaPlatformInit();
     if (!SDL_getenv("FSNR_LOGFILE")) SDL_setenv("FSNR_LOGFILE", "ux0:data/fsnr/fsnr.log", 1);   // no logcat on the Vita
-    // The PVR_PSP2 GLES2 driver is not redistributed with the VPK: the user copies its modules (from the
-    // official PVR_PSP2 release) to ux0:data/fsnr/module/. A self-built VPK with FSNR_BUNDLE_PVR uses app0:module.
-    if (FILE* f = fopen("ux0:data/fsnr/module/libGLESv2.suprx", "rb")) { fclose(f); SDL_setenv("VITA_MODULE_PATH", "ux0:data/fsnr/module", 1); }
-    else if (FILE* g = fopen("app0:module/libGLESv2.suprx", "rb")) fclose(g);
-    else LOGE("PVR_PSP2 driver missing: copy libgpu_es4_ext, libIMGEGL, libGLESv1_CM, libGLESv2, libpvrPSP2_WSEGL .suprx "
-              "from PVR_PSP2's PSVita_Release.zip to ux0:data/fsnr/module/");
 #endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { fatal(SDL_GetError()); return 1; }
 #ifdef __ANDROID__
@@ -102,14 +97,25 @@ int main(int argc, char** argv) {
         fatal("Missing/invalid " + keyPath + "\nGenerate it on your PC with:\n  python3 tools/genkeys.py <Fate stay night install dir>\nand copy it next to the game data.");
         return 1;
     }
+#ifdef __vita__
+    vitaLogMemory("start");
+#endif
     bool gfxOk = false;
-    for (int tries = 0; tries < 40 && !gfxOk; tries++) {   // ~20 s of retries: surface may not exist yet
+#ifdef __vita__
+    const int kTries = 1;                                  // no surface to wait for; vitaGL can only be initialised once
+#else
+    const int kTries = 40;                                 // ~20 s of retries: surface may not exist yet
+#endif
+    for (int tries = 0; tries < kTries && !gfxOk; tries++) {
 #ifdef __ANDROID__
         for (int w = 0; g_inBackground && w < 1200; w++) { SDL_PumpEvents(); SDL_Delay(500); }   // wait to be back in front
 #endif
         gfxOk = g_gfx.init();
         if (!gfxOk) { LOGE("graphics init failed (try %d), retrying", tries + 1); g_gfx.shutdown(); SDL_PumpEvents(); SDL_Delay(500); }
     }
+#ifdef __vita__
+    if (gfxOk) vitaLogMemory("gfx ok");
+#endif
     if (!gfxOk) { fatal("graphics init failed"); return 1; }
     if (!g_vfs.mount(data)) {
         fatal("Game data not found in " + data + "\nCopy boot.dat, smashboot.dat, pldep.dat and the obb/ folder from your Fate/stay night REMASTERED installation.");

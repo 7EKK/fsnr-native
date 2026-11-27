@@ -1,7 +1,11 @@
 #pragma once
 #include "util.h"
 #include <memory>
+#ifdef __vita__
+#include <vitaGL.h>                         // GLES2 subset on top of GXM (GLSL translated at runtime by libshacccg)
+#else
 #include <GLES2/gl2.h>
+#endif
 
 // OpenGL ES 2.0 renderer.  Everything is drawn in logical 1920x1080 coordinates into an off-screen
 // frame which is letterboxed onto the window at present().

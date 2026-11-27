@@ -1,11 +1,18 @@
-// PS Vita platform glue: heap budget, clocks. The GLES2 driver (PVR_PSP2) is loaded by SDL from app0:module.
+// PS Vita platform glue: clocks, memory budget, vitaGL start-up.
 #ifdef __vita__
 #include <psp2/power.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/modulemgr.h>
+#include <cstdio>
+#include <cstring>
+#include <vitaGL.h>
+#include "util.h"
 
-// newlib heap: game textures live in the GPU driver's own CDRAM/UNC heaps, so leave room for those.
+// newlib heap for the engine (pak index, decoded images before upload, audio). vitaGL takes the rest of
+// the user budget for textures and render targets (see vitaGlInit).
 extern "C" {
-int _newlib_heap_size_user = 200 * 1024 * 1024;
+int _newlib_heap_size_user = 128 * 1024 * 1024;
 unsigned int sceUserMainThreadStackSize = 1 * 1024 * 1024;
 }
 
@@ -14,5 +21,33 @@ void vitaPlatformInit() {
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
     scePowerSetGpuXbarClockFrequency(166);
+}
+
+void vitaLogMemory(const char* when) {
+    SceKernelFreeMemorySizeInfo m; memset(&m, 0, sizeof m); m.size = sizeof m;
+    sceKernelGetFreeMemorySize(&m);
+    LOGI("mem %s: free user %d KB, cdram %d KB, phycont %d KB", when, m.size_user >> 10, m.size_cdram >> 10, m.size_phycont >> 10);
+}
+
+bool vitaGlInit() {
+    static bool done = false;
+    if (done) return true;
+    SceKernelSystemSwVersion sw; memset(&sw, 0, sizeof sw); sw.size = sizeof sw;
+    sceKernelGetSystemSwVersion(&sw);
+    LOGI("firmware %s", sw.versionString);
+    bool shacc = false;
+    for (const char* p : {"ur0:data/libshacccg.suprx", "ur0:data/external/libshacccg.suprx"})
+        if (FILE* f = fopen(p, "rb")) { fclose(f); shacc = true; LOGI("shader compiler: %s", p); break; }
+    if (!shacc) LOGE("libshacccg.suprx missing: put the decrypted shader compiler in ur0:data/ (the same file other vitaGL ports need)");
+    vitaLogMemory("before vgl");
+    // keep 16 MB of user RAM for thread stacks / modules and 12 MB of phycont for SceAvPlayer movie frames
+    // the return value only says whether the resolution fell back to a smaller one; there is no failure result
+    if (vglInitWithCustomThreshold(0, 960, 544, 16 * 1024 * 1024, 0, 12 * 1024 * 1024,
+                                   0x8C6000 /* vitaGL SCE_KERNEL_MAX_MAIN_CDIALOG_MEM_SIZE: no common-dialog pool */,
+                                   SCE_GXM_MULTISAMPLE_NONE))
+        LOGI("vitaGL: display resolution fell back to the panel maximum");
+    vitaLogMemory("after vgl");
+    done = true;
+    return true;
 }
 #endif
