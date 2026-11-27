@@ -130,28 +130,37 @@ The front touch screen works like on Android (two-finger tap = menu, swipes, lef
 
 ## Building
 
+You don't need to build anything to play: the APK and VPK on [Releases](../../releases) are built from this
+repository. To build them yourself, two scripts set everything up and build (Linux x86_64; the Vita script also
+runs on macOS). The toolchains go into `.toolchains/` in the repository, the results into `dist/`.
+
 ```sh
-tools/fetch_deps.sh                                   # SDL2, SDL_image/mixer/ttf, libtheora -> engine/third_party
+tools/build_android.sh        # -> dist/fsnr-native-android.apk
+tools/build_vita.sh           # -> dist/fsnr-native-vita.vpk
 ```
 
-**Linux**: `cmake -S engine -B build-linux && cmake --build build-linux -j`, then
-`build-linux/fsnr <data folder>` (folder with the game files and `fsnr.keys`).
+- **Android** (`build_android.sh`): needs `git curl unzip tar`. Downloads a JDK 21 (Eclipse Temurin) and the Android
+  command-line tools, then installs the NDK r28, CMake, platform and build tools with `sdkmanager` (≈6 GB; running
+  it means accepting the Android SDK licences). An existing SDK / JDK is reused when `ANDROID_HOME` / `JAVA_HOME`
+  are set. `ABIS=arm64-v8a,x86_64 tools/build_android.sh` also builds x86_64 (emulators).
+  The release APK is signed with the debug key.
+- **PS Vita** (`build_vita.sh`): needs `git curl tar bzip2 make cmake`. Installs [VitaSDK](https://vitasdk.org)
+  through vdpm (or reuses `$VITASDK`), installs zlib, taiHEN stubs, SceShaccCgExt, math-neon and vitaShaRK with
+  `vdpm`, and builds [vitaGL](https://github.com/Rinnegatamante/vitaGL) from source (pinned commit, splash screen
+  off).
+
+Both run `tools/fetch_deps.sh` (SDL2, SDL_image / mixer / ttf, libtheora → `engine/third_party`) and can be re-run:
+steps that are already done are skipped.
+
+**Linux** (development build; needs a C++17 compiler, CMake and the SDL2 build dependencies):
+
+```sh
+tools/fetch_deps.sh
+cmake -S engine -B build-linux && cmake --build build-linux -j
+build-linux/fsnr <data folder>                        # folder with the game files and fsnr.keys
+```
+
 Enter / Space / click advance, Ctrl skip, A auto, Esc / right-click menu.
-
-**Android** (SDK, NDK r28, JDK 21): `cd android && ./gradlew assembleRelease`
-(`-Pabis=arm64-v8a,x86_64` for emulators).
-
-**PS Vita** ([VitaSDK](https://vitasdk.org)):
-1. Install the GPU libraries into the SDK: `vdpm install taihen SceShaccCgExt`, then `make install` in
-   [math-neon](https://github.com/Rinnegatamante/math-neon), [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK) and
-   [vitaGL](https://github.com/Rinnegatamante/vitaGL) (`make NO_SPLASHSCREEN=1 install`).
-2. Build zlib for the Vita into `$VITASDK/arm-vita-eabi` (`libz.a`, `zlib.h`, `zconf.h`).
-3. ```sh
-   cmake -S engine -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake \
-         -DZLIB_LIBRARY=$VITASDK/arm-vita-eabi/lib/libz.a \
-         -DZLIB_INCLUDE_DIR=$VITASDK/arm-vita-eabi/include
-   cmake --build build-vita -j                       # -> build-vita/fsnr.vpk
-   ```
 
 ## Tools
 
@@ -161,6 +170,8 @@ Enter / Space / click advance, Ctrl skip, A auto, Esc / right-click menu.
 | `extract_all.py`, `fpd.py` | extract the FPD archives |
 | `mkvita.py` | build the Vita data set (`vita.pak`, H.264 movies) |
 | `epk.py`, `fcd.py`, `getasset.py`, `gutdump.py` | decrypt text tables / audio, extract named assets, dump GUI layouts |
+| `build_android.sh`, `build_vita.sh` | set up the toolchains and build the APK / VPK into `dist/` |
+| `build_android.sh`, `build_vita.sh` | set up the toolchains and build the APK / VPK into `dist/` |
 | `push_android.sh` | copy data + keys to a phone over adb |
 | `mkicons.py` | regenerate the project's own placeholder app icons |
 

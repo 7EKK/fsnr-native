@@ -17,3 +17,5 @@ android/build/
 android/local.properties
 __pycache__/
 engine/src/ach_icons.inc
+.toolchains/
+dist/
