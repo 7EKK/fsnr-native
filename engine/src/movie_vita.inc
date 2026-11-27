@@ -49,9 +49,12 @@ bool Movie::open(const std::string& stem) {
     init.autoStart = SCE_TRUE;
     auto* m = new MovieImpl;
     m->h = sceAvPlayerInit(&init);
-    if (m->h <= 0 || sceAvPlayerAddSource(m->h, path.c_str()) < 0) {
-        LOGE("movie %s: cannot open (handle 0x%08X)", path.c_str(), (unsigned)m->h);
-        if (m->h > 0) sceAvPlayerClose(m->h);
+    // the handle is a pointer (often >= 0x80000000, i.e. negative as an int); SCE errors are 0x80xxxxxx
+    auto isErr = [](int r) { return ((unsigned)r >> 24) == 0x80; };
+    int src = 0;
+    if (m->h == 0 || isErr(m->h) || (src = sceAvPlayerAddSource(m->h, path.c_str())) < 0) {
+        LOGE("movie %s: cannot open (init 0x%08X, add source 0x%08X)", path.c_str(), (unsigned)m->h, (unsigned)src);
+        if (m->h != 0 && !isErr(m->h)) sceAvPlayerClose(m->h);
         delete m; return false;
     }
     LOGI("movie %s (avplayer)", path.c_str());

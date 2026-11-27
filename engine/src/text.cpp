@@ -11,14 +11,29 @@ static const char* CFG = "root/data/fuzz/release/root/resident/KAGTextConfig.jso
 static const int LEFT_FIX = -6;
 static const float BASELINE = 0.92f;      // baseline position inside a line box (fraction of lineHeight)
 
+// Font files are 0.1-16 MB; every TTF_Font (one per size) shares one copy of its file, kept for the whole run.
+static const Bytes* fontFile(const std::string& file) {
+    static std::map<std::string, Bytes> files;      // node-based: data pointers stay valid
+    auto it = files.find(file);
+    if (it == files.end()) {
+        it = files.emplace(file, Bytes()).first;
+        if (!g_vfs.read(FONT_DIR + file, it->second)) it->second.clear();
+    }
+    return it->second.empty() ? nullptr : &it->second;
+}
+static TTF_Font* openShared(const Bytes* b, int size) {
+    return b ? TTF_OpenFontRW(SDL_RWFromConstMem(b->data(), (int)b->size()), 1, size) : nullptr;
+}
+
 TextBox::FontSet* TextBox::openFont(const std::string& file, int size) {
     std::string key = file + ":" + std::to_string(size);
     auto it = fonts.find(key);
     if (it != fonts.end()) return it->second;
     auto* f = new FontSet();
-    if (!g_vfs.read(FONT_DIR + file, f->data)) { LOGE("font missing %s", file.c_str()); delete f; fonts[key] = nullptr; return nullptr; }
-    f->f = TTF_OpenFontRW(SDL_RWFromConstMem(f->data.data(), (int)f->data.size()), 1, size);
-    f->o = TTF_OpenFontRW(SDL_RWFromConstMem(f->data.data(), (int)f->data.size()), 1, size);
+    const Bytes* data = fontFile(file);
+    if (!data) { LOGE("font missing %s", file.c_str()); delete f; fonts[key] = nullptr; return nullptr; }
+    f->f = openShared(data, size);
+    f->o = openShared(data, size);
     if (!f->f || !f->o) { LOGE("font: %s", TTF_GetError()); delete f; fonts[key] = nullptr; return nullptr; }
     TTF_SetFontOutline(f->o, 2);
     TTF_SetFontHinting(f->f, TTF_HINTING_LIGHT); TTF_SetFontHinting(f->o, TTF_HINTING_LIGHT);
@@ -51,7 +66,6 @@ bool TextBox::init(const std::string& l) {
     italicRate = (float)cfg["common"]["italic_rate"].num(0.3);
     for (auto& kv : uiFonts) { TTF_CloseFont(kv.second.first); delete kv.second.second; }
     uiFonts.clear(); labels.clear();
-    g_vfs.read(FONT_DIR + layouts[0].font, uiFontData);
     if (!glyphLine) { glyphLine = g_gfx.image("linebreak_a"); glyphPage = g_gfx.image("pagebreak_a"); }
     cur = TextStyle::Main;
     lay = layouts[0];
@@ -246,9 +260,7 @@ void TextBox::draw(float alpha, int waitKind) {
 TTF_Font* TextBox::uiFont(int size) {
     auto fi = uiFonts.find(size);
     if (fi == uiFonts.end()) {
-        Bytes* b = new Bytes(uiFontData);
-        TTF_Font* f = b->empty() ? nullptr : TTF_OpenFontRW(SDL_RWFromConstMem(b->data(), (int)b->size()), 1, size);
-        fi = uiFonts.emplace(size, std::make_pair(f, b)).first;
+        fi = uiFonts.emplace(size, std::make_pair(openShared(fontFile(layouts[0].font), size), (Bytes*)nullptr)).first;
     }
     return fi->second.first;
 }
@@ -291,9 +303,8 @@ static TTF_Font* fallbackFont(const char* file, int size) {
     auto key = std::make_pair(std::string(file), size);
     auto it = cache.find(key);
     if (it != cache.end()) return it->second.first;
-    Bytes* b = new Bytes;
-    TTF_Font* f = g_vfs.read(std::string(FONT_DIR) + file, *b) ? TTF_OpenFontRW(SDL_RWFromConstMem(b->data(), (int)b->size()), 1, size) : nullptr;
-    cache[key] = {f, b};
+    TTF_Font* f = openShared(fontFile(file), size);
+    cache[key] = {f, nullptr};
     return f;
 }
 static bool covers(TTF_Font* f, const std::string& s) {

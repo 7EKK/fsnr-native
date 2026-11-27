@@ -28,6 +28,14 @@ Linux build, 1920x1080 (the Android build looks the same):
 | ![Save](docs/screenshots/save.jpg) | ![Config](docs/screenshots/config.jpg) |
 | ![Gallery](docs/screenshots/gallery.jpg) | ![Flowchart](docs/screenshots/flowchart.jpg) |
 
+PS Vita (PS Vita 1000, screenshots taken on the console, 960x544):
+
+| | |
+|---|---|
+| ![Title](docs/screenshots/vita/title.jpg) | ![Menu](docs/screenshots/vita/menu.jpg) |
+| ![Prologue](docs/screenshots/vita/prologue_cg.jpg) | ![Text](docs/screenshots/vita/prologue_text.jpg) |
+| ![Text](docs/screenshots/vita/prologue_oath.jpg) | ![Controls](docs/screenshots/vita/controls.jpg) |
+
 ## Status
 
 ### Android: playable
@@ -61,7 +69,7 @@ the Vita's resolution. Not yet tested much: performance across the whole game, m
 | `vita.pak`: images pre-scaled to the 960x544 screen, decrypted, one file (4.6 GB) | built and checked on Linux |
 | Render targets at 960x540 instead of 1920x1080 | checked on Linux (same image at Vita resolution) |
 | Movies: 960x540 H.264 through the hardware decoder (SceAvPlayer) | written, untested |
-| Controls: buttons, front touch | untested |
+| Controls: buttons, front touch | work on hardware |
 
 ### Linux
 

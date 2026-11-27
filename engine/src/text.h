@@ -51,7 +51,7 @@ public:
 private:
     struct GlyphImg { TexPtr fill, outl; int ox = 0, oy = 0, oox = 0, ooy = 0; float adv = 0; };
     struct FontSet {
-        TTF_Font* f = nullptr; TTF_Font* o = nullptr; Bytes data; int ascent = 0;
+        TTF_Font* f = nullptr; TTF_Font* o = nullptr; int ascent = 0;
         std::unordered_map<uint32_t, GlyphImg> glyphs;
     };
     struct G { uint32_t cp = 0; float x = 0, w = 0, s = 1; bool italic = false, rule = false, edge = true; uint32_t color = 0xFFFFFF; };
@@ -78,7 +78,6 @@ private:
     TexPtr glyphLine, glyphPage;
 
     std::unordered_map<int, std::pair<TTF_Font*, Bytes*>> uiFonts;
-    Bytes uiFontData;
     std::unordered_map<std::string, TexPtr> labels;
     FontSet* openFont(const std::string& file, int size);
 };
