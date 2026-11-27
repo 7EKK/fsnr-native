@@ -100,8 +100,9 @@ python3 tools/genkeys.py "<game folder>"          # -> fsnr.keys (run the tools 
    so they survive reinstalling the app.
 
 Touch: tap = advance, hold = fast-forward read text, tap / hold the left edge = previous page / rewind,
-swipe down = menu, swipe up = hide the text window, two-finger tap = backlog.
-Controllers follow the PC button guide.
+two-finger tap (or the Back button) = menu, swipe down = backlog, swipe up = hide the text window,
+swipe left / right = auto / skip mode. Controllers follow the PC button guide. The in-game Controls page
+(menu → Controls) lists the touch and controller inputs.
 
 ## Install: PS Vita (experimental)
 
@@ -122,6 +123,10 @@ Vita, you have it).
    ```
 3. Install `fsnr-native-vita-<version>.vpk` from [Releases](../../releases) with VitaShell.
    Saves go to `ux0:data/fsnr/saves/`, a log to `ux0:data/fsnr/fsnr.log` (please attach it to bug reports).
+
+Controls: Cross advance / confirm, Circle cancel / hide text window, Square menu, Triangle backlog, hold R fast
+forward, tap R auto mode, L previous page (hold: rewind), D-pad up flowchart, Start / Select quick save / load.
+The front touch screen works like on Android (two-finger tap = menu, swipes, left edge = previous page).
 
 ## Building
 

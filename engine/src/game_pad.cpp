@@ -4,6 +4,8 @@
 //   RT next page / hold fast forward   START quick save   BACK quick load   LB/RB change page in menus
 // Port extras: D-pad navigates menus; left stick moves a cursor (A clicks) for mouse-only screens;
 // right stick up/down acts as the mouse wheel. LT = previous page, hold = fast rewind (Game::prevPage).
+// PS Vita handheld (no L2/R2/L3/R3): in play L = LT (previous page, hold = rewind), R tap = auto mode,
+// R hold = fast forward; in menus L/R still change pages.
 #include "game.h"
 #include <cmath>
 #include <algorithm>
@@ -85,8 +87,16 @@ void Game::padButton(int b) {
     case SDL_CONTROLLER_BUTTON_START: if (play) padKey(SDLK_F6); else if (title) padKey(SDLK_RETURN); break;
     case SDL_CONTROLLER_BUTTON_BACK: if (play) padKey(SDLK_F7); break;
     case SDL_CONTROLLER_BUTTON_RIGHTSTICK: if (play && !replayFrom) padKey(SDLK_f); break;
-    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: padKey(play ? SDLK_a : SDLK_PAGEDOWN); break;
-    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: padKey(play ? SDLK_0 : SDLK_PAGEUP); break;
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+#ifdef __vita__
+        if (play) { padRDown = 0; padRFF = false; break; }   // decided on release / after 0.3 s (padUpdate)
+#endif
+        padKey(play ? SDLK_a : SDLK_PAGEDOWN); break;
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+#ifdef __vita__
+        if (play) { padLT = true; rewindHeld = true; rewindT = 0; prevPage(); break; }
+#endif
+        padKey(play ? SDLK_0 : SDLK_PAGEUP); break;
     case SDL_CONTROLLER_BUTTON_DPAD_UP: case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
     case SDL_CONTROLLER_BUTTON_DPAD_LEFT: case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: {
         padCursor = false;
@@ -112,6 +122,13 @@ void Game::padEvent(const SDL_Event& e) {
         break;
     case SDL_CONTROLLERBUTTONUP:
         if (e.cbutton.button == padRepBtn) padRepBtn = -1;
+#ifdef __vita__
+        if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER && padRDown >= 0) {
+            bool ff = padRFF; padRDown = -1; padRFF = false;
+            if (ff) ctrlHeld = false; else if (mode == MPlay && ui.empty()) padKey(SDLK_a);
+        }
+        if (e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER && padLT) { padLT = false; rewindHeld = false; }
+#endif
         if (e.cbutton.button == SDL_CONTROLLER_BUTTON_A && padClickHeld) {
             padClickHeld = false; SDL_Event u = mouseEv(SDL_MOUSEBUTTONUP, padX, padY, false); event(u);
         }
@@ -134,6 +151,12 @@ void Game::padEvent(const SDL_Event& e) {
 }
 
 void Game::padUpdate(float dt) {
+#ifdef __vita__
+    if (padRDown >= 0 && !padRFF && (padRDown += dt) > 0.3f) {
+        padRFF = true; ctrlHeld = true;
+        if (mode == MPlay && ui.empty() && winHidden) winHidden = false;
+    }
+#endif
     // d-pad auto repeat (menus)
     if (padRepBtn >= 0) {
         padRepT -= dt;

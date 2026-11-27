@@ -36,6 +36,7 @@ private:
     Mix_Music* music = nullptr; Bytes musicData, b2;
     Mix_Chunk* xf = nullptr; Bytes xfData; std::string xfName; float xfT = 0, xfDur = 0, xfDelay = 0; int xfFade = 0;
     void xfCancel();
+    std::string pendBgm; float pendT = 0; int pendFade = 0;   // Vita xchgbgm: next track after the fade-out
     std::unordered_map<std::string, std::pair<Bytes, Mix_Chunk*>> chunks;
     std::unordered_map<std::string, int> loops;   // se name -> channel
     Mix_Chunk* voice = nullptr; Bytes voiceData;

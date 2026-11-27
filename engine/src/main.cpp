@@ -182,6 +182,9 @@ int main(int argc, char** argv) {
         static bool fixedDt = SDL_getenv("FSNR_FRAMES") != nullptr; if (fixedDt) dt = 1.f / 60;   // deterministic tests
         static float speed = SDL_getenv("FSNR_SPEED") ? (float)atof(SDL_getenv("FSNR_SPEED")) : 1.f;
         dt *= speed;
+#ifdef __vita__
+        { static float memT = 0; if ((memT += dt) > 60) { memT = 0; vitaLogMemory("tick"); } }
+#endif
         game.padUpdate(dt);
         game.update(dt);
         game.render();

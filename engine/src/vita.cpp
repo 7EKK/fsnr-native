@@ -6,6 +6,7 @@
 #include <psp2/kernel/modulemgr.h>
 #include <cstdio>
 #include <cstring>
+#include <malloc.h>
 #include <vitaGL.h>
 #include "util.h"
 
@@ -26,7 +27,10 @@ void vitaPlatformInit() {
 void vitaLogMemory(const char* when) {
     SceKernelFreeMemorySizeInfo m; memset(&m, 0, sizeof m); m.size = sizeof m;
     sceKernelGetFreeMemorySize(&m);
-    LOGI("mem %s: free user %d KB, cdram %d KB, phycont %d KB", when, m.size_user >> 10, m.size_cdram >> 10, m.size_phycont >> 10);
+    struct mallinfo mi = mallinfo();       // newlib heap (_newlib_heap_size_user): in use / grown so far
+    LOGI("mem %s: heap used %d KB of %d KB arena (max %d MB), free user %d KB, cdram %d KB, phycont %d KB", when,
+         (int)(mi.uordblks >> 10), (int)(mi.arena >> 10), _newlib_heap_size_user >> 20,
+         m.size_user >> 10, m.size_cdram >> 10, m.size_phycont >> 10);
 }
 
 bool vitaGlInit() {

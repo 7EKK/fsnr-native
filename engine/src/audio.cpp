@@ -3,10 +3,21 @@
 #include "vfs.h"
 #include "epk.h"
 #include <cstring>
+#include <new>
 Audio g_audio;
 static const int VOICE_CH = 0, XF_CH = 1, SE_FIRST = 2, NCH = 17;
 
+static bool loadFcdImpl(const std::string& nameIn, Bytes& out);
 bool loadFcd(const std::string& nameIn, Bytes& out) {
+    try { return loadFcdImpl(nameIn, out); }
+    catch (const std::bad_alloc&) {         // a missing sound beats an abort when the heap is full
+        Bytes().swap(out);
+        LOGE("sound %s: out of memory", nameIn.c_str());
+        return false;
+    }
+}
+
+static bool loadFcdImpl(const std::string& nameIn, Bytes& out) {
     // scripts sometimes name the PC source file ("se006.wav"); the packs key sounds by stem
     std::string name = nameIn;
     for (const char* e : {".wav", ".ogg", ".WAV", ".OGG"}) if (name.size() > 4 && name.compare(name.size() - 4, 4, e) == 0) { name.resize(name.size() - 4); break; }
@@ -32,7 +43,9 @@ bool decodeFcd(Bytes& b, Bytes& out) {
             if (type == 2) fcdDecrypt(blk + 4, b.data() + off, b.size() - off);
         }
     }
-    out.assign(b.begin() + off, b.end());
+    // in place: the payload is moved to the front of b and handed over, no second copy of the file
+    if (off) b.erase(b.begin(), b.begin() + off);
+    out.swap(b); Bytes().swap(b);
     return true;
 }
 
@@ -92,7 +105,9 @@ double Audio::seLen(const std::string& name) {
 Mix_Chunk* Audio::chunk(const std::string& name) {
     auto it = chunks.find(name);
     if (it != chunks.end()) return it->second.second;
-    if (chunks.size() > 64) {                    // drop chunks that are not playing
+    // chunks hold decoded PCM (a few seconds of SE = ~1 MB): bound both the count and the bytes
+    size_t pcm = 0; for (auto& c : chunks) if (c.second.second) pcm += c.second.second->alen;
+    if (chunks.size() > 64 || pcm > (size_t)24 * 1024 * 1024) {   // drop chunks that are not playing
         for (auto i = chunks.begin(); i != chunks.end();) {
             bool playing = false;
             for (int c = 0; c < NCH; c++) if (Mix_Playing(c) && Mix_GetChunk(c) == i->second.second) playing = true;
@@ -102,6 +117,7 @@ Mix_Chunk* Audio::chunk(const std::string& name) {
     auto& e = chunks[name];
     if (!loadFcd(name, e.first)) { e.second = nullptr; return nullptr; }
     e.second = Mix_LoadWAV_RW(SDL_RWFromConstMem(e.first.data(), (int)e.first.size()), 1);
+    Bytes().swap(e.first);                       // Mix_LoadWAV decoded it into its own buffer
     if (!e.second) LOGE("se %s: %s", name.c_str(), Mix_GetError());
     return e.second;
 }
@@ -112,6 +128,7 @@ void Audio::playVoice(const std::string& name) {
     if (voice) { Mix_FreeChunk(voice); voice = nullptr; }
     if (!loadFcd(name, voiceData)) return;
     voice = Mix_LoadWAV_RW(SDL_RWFromConstMem(voiceData.data(), (int)voiceData.size()), 1);
+    Bytes().swap(voiceData);
     if (!voice) { LOGE("voice %s: %s", name.c_str(), Mix_GetError()); return; }
     float g = voiceGain ? voiceGain(name) : 1.f;
     if (g <= 0) return;
@@ -159,6 +176,7 @@ void Audio::pauseBgm() { if (ok) Mix_PauseMusic(); }
 void Audio::resumeBgm() { if (ok) Mix_ResumeMusic(); }
 
 void Audio::xfCancel() {
+    pendBgm.clear();
     if (!xf) return;
     Mix_HaltChannel(XF_CH); Mix_FreeChunk(xf); xf = nullptr; xfData.clear(); xfName.clear();
 }
@@ -166,6 +184,15 @@ void Audio::xchgBgm(const std::string& name, int timeMs, int overlapMs) {
     if (!ok) return;
     if (name == currentBgm && Mix_PlayingMusic()) return;
     if (!Mix_PlayingMusic() || timeMs <= 0) { playBgm(name, timeMs); return; }
+#ifdef __vita__
+    // the overlap needs the incoming track decoded whole (~30 MB of PCM for a 3 min track): too much for the
+    // Vita's heap, so fade the old track out, then fade the new one in (tick)
+    xfCancel();
+    Mix_FadeOutMusic(timeMs);
+    pendBgm = name; pendT = timeMs / 1000.f; pendFade = timeMs;
+    currentBgm = name;
+    return;
+#endif
     xfCancel();
     if (!loadFcd(name, xfData)) return;
     // the incoming track is decoded whole into a chunk so it can play beside the outgoing stream
@@ -182,6 +209,10 @@ void Audio::xchgBgm(const std::string& name, int timeMs, int overlapMs) {
     currentBgm = name;
 }
 void Audio::tick(float dt) {
+    if (!pendBgm.empty() && (pendT -= dt) <= 0) {
+        std::string n = pendBgm; pendBgm.clear(); currentBgm.clear();
+        playBgm(n, pendFade);
+    }
     if (!xf) return;
     float prev = xfT; xfT += dt;
     if (xfDelay > 0 && prev < xfDelay && xfT >= xfDelay) Mix_FadeInChannel(XF_CH, xf, -1, xfFade);

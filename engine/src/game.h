@@ -299,6 +299,7 @@ private:
     void touchEvent(const SDL_Event& e);
     bool padCursor = false, padClickHeld = false; float padX = 960, padY = 540, padIdle = 0, padWheelT = 0, padRepT = 0;
     int padRepBtn = -1; bool padRT = false;
+    float padRDown = -1; bool padRFF = false;   // Vita R: tap = auto mode, hold = fast forward
     // Previous Page / Fast Rewind (PC ToPrevPageFirstInputOrSayRequest; Shift / < / LT, hold = fast rewind):
     // every page's first click wait is remembered; a rewind replays that scene up to it like a save load
     struct PageMark { std::string fcf; int node = 0, clicks = 0; std::shared_ptr<const Flags> flags; };

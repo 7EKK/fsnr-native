@@ -12,7 +12,11 @@
 #include <dirent.h>
 
 static const char* KAG = "root/data/kag/";
+#ifdef __vita__
+static constexpr float kSkipPerFrame = 0.55f;   // Vita: a bit slower (user feedback: ~45 lines/s was too fast on the small screen)
+#else
 static constexpr float kSkipPerFrame = 0.75f;   // release-build skip: 0.75x the debug build (which advances one line per frame)
+#endif
 static std::string stripMarks(const std::string& s) {   // "$$$label$$$" -> "label"
     if (startsWith(s, "$$$") && endsWith(s, "$$$") && s.size() >= 6) return s.substr(3, s.size() - 6);
     return s;

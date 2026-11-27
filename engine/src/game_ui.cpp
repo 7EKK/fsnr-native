@@ -1002,38 +1002,56 @@ void Game::uiDraw() {
 }
 
 bool Game::touchUI() const {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__vita__)
     return true;
 #else
     return SDL_getenv("FSNR_TOUCHUI") != nullptr;
 #endif
 }
 
+// Touch + controller guide (replaces the PC keyboard / mouse table on touch devices)
 void Game::keyguideTouchDraw(UIScreen& s) {
-    static const char* rows[][2] = {
-        {"Advance text / Confirm", "Tap"},
-        {"Fast forward (read text)", "Hold"},
-        {"Open the menu", "Two-finger tap  /  Back button"},
-        {"Backlog", "Swipe down"},
-        {"Hide text window", "Swipe up  (tap to show again)"},
-        {"Auto mode on / off", "Swipe left"},
-        {"Skip mode on / off", "Swipe right"},
-        {"Stop auto / skip", "Tap"},
-        {"Cancel / Back", "Back button  /  Back«"},
+#ifdef __vita__
+    const bool vita = true, android = false;
+#elif defined(__ANDROID__)
+    const bool vita = false, android = true;
+#else
+    const bool vita = SDL_getenv("FSNR_VITAUI") != nullptr, android = !vita;
+#endif
+    struct Row { const char *act, *touch, *pad, *vpad; };
+    static const Row rows[] = {
+        {"Advance text / Confirm", "Tap", "A", "Cross"},
+        {"Fast forward (read text)", "Hold", "Hold RT", "Hold R"},
+        {"Previous page / Rewind", "Tap / hold the left edge", "LT  (hold: rewind)", "L  (hold: rewind)"},
+        {"Open the menu", "Two-finger tap", "X", "Square"},
+        {"Backlog", "Swipe down", "Y", "Triangle"},
+        {"Hide text window", "Swipe up  (tap: show)", "B", "Circle"},
+        {"Auto mode on / off", "Swipe left", "RB", "Tap R"},
+        {"Skip mode on / off", "Swipe right", "-", "-"},
+        {"Stop auto / skip", "Tap", "LB  (auto)", "Tap R  (auto)"},
+        {"Flowchart", "-", "D-pad up", "D-pad up"},
+        {"Quick save / Quick load", "-", "Start / Back", "Start / Select"},
+        {"Cancel / Back", "Back\xC2\xAB", "B", "Circle"},
+        {"Menus", "Tap", "D-pad + A, left stick: cursor", "D-pad + Cross, left stick: cursor"},
     };
-    const float x0 = 440, x1 = 1120, y0 = 190, rowH = 62;
+    const float x0 = 440, x1 = 900, x2 = 1340, y0 = 130, rowH = 58;   // 28 px text: 14 px on the Vita panel
     SDL_Color hc{120, 200, 255, 255}, tc{255, 255, 255, 255};
     auto put = [&](const std::string& t, int sz, SDL_Color c, float x, float y) {
         if (TexPtr tx = g_textbox.label(t, sz, c)) g_gfx.draw(*tx, x, y, (float)tx->w, (float)tx->h, s.fade);
     };
-    put("Touch Controls", 34, tc, x0, y0 - 10);
-    put("Gesture", 26, hc, x1, y0 - 2);
-    g_gfx.fillRectF(x0, y0 + 46, 1360, 2, Rgba{0.6f, 0.75f, 1, 0.5f * s.fade});
+    put("Controls", 34, tc, x0, y0 - 10);
+    put("Touch screen", 26, hc, x1, y0 - 2);
+    put(vita ? "PS Vita buttons" : "Controller", 26, hc, x2, y0 - 2);
+    g_gfx.fillRectF(x0, y0 + 46, 1400, 2, Rgba{0.6f, 0.75f, 1, 0.5f * s.fade});
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
-        float y = y0 + 80 + i * rowH;
-        if (i % 2 == 0) g_gfx.fillRectF(x0 - 10, y - 10, 1380, rowH - 4, Rgba{0.3f, 0.5f, 0.9f, 0.12f * s.fade});
-        put(rows[i][0], 28, tc, x0, y);
-        put(rows[i][1], 28, hc, x1, y);
+        float y = y0 + 70 + i * rowH;
+        if (i % 2 == 0) g_gfx.fillRectF(x0 - 10, y - 8, 1420, rowH - 4, Rgba{0.3f, 0.5f, 0.9f, 0.12f * s.fade});
+        std::string t = rows[i].touch;
+        if (android && i == 3) t += "  /  Back button";
+        if (android && i == 11) t = "Back button  /  Back\xC2\xAB";
+        put(rows[i].act, 28, tc, x0, y);
+        put(t, 28, hc, x1, y);
+        put(vita ? rows[i].vpad : rows[i].pad, 28, hc, x2, y);
     }
 }
 
