@@ -44,9 +44,10 @@ bool vitaGlInit() {
         if (FILE* f = fopen(p, "rb")) { fclose(f); shacc = true; LOGI("shader compiler: %s", p); break; }
     if (!shacc) LOGE("libshacccg.suprx missing: put the decrypted shader compiler in ur0:data/ (the same file other vitaGL ports need)");
     vitaLogMemory("before vgl");
-    // keep 16 MB of user RAM for thread stacks / modules and 12 MB of phycont for SceAvPlayer movie frames
+    // keep 16 MB of user RAM for thread stacks / modules and 24 MB of phycont for SceAvPlayer movie frames
+    // (a 960x540 H.264 movie takes a 14 MB decoder block + 4 MB of output frames; 26 MB is free at boot)
     // the return value only says whether the resolution fell back to a smaller one; there is no failure result
-    if (vglInitWithCustomThreshold(0, 960, 544, 16 * 1024 * 1024, 0, 12 * 1024 * 1024,
+    if (vglInitWithCustomThreshold(0, 960, 544, 16 * 1024 * 1024, 0, 24 * 1024 * 1024,
                                    0x8C6000 /* vitaGL SCE_KERNEL_MAX_MAIN_CDIALOG_MEM_SIZE: no common-dialog pool */,
                                    SCE_GXM_MULTISAMPLE_NONE))
         LOGI("vitaGL: display resolution fell back to the panel maximum");

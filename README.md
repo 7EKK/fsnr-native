@@ -68,7 +68,7 @@ the Vita's resolution. Not yet tested much: performance across the whole game, m
 | VitaSDK build (SDL2 for input/audio + vitaGL), VPK with LiveArea | runs on hardware |
 | `vita.pak`: images pre-scaled to the 960x544 screen, decrypted, one file (4.6 GB) | built and checked on Linux |
 | Render targets at 960x540 instead of 1920x1080 | checked on Linux (same image at Vita resolution) |
-| Movies: 960x540 H.264 through the hardware decoder (SceAvPlayer) | written, untested |
+| Movies: 960x540 H.264 through the hardware decoder (SceAvPlayer) | play on hardware |
 | Controls: buttons, front touch | work on hardware |
 
 ### Linux

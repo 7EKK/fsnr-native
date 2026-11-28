@@ -3,34 +3,43 @@
 #include <psp2/avplayer.h>
 #include <psp2/sysmodule.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/processmgr.h>
 #include <malloc.h>
+void vitaLogMemory(const char* tag);
 #include <algorithm>
 #include <cstring>
 
 namespace {
 void* avAlloc(void*, uint32_t align, uint32_t size) { return memalign(std::max<uint32_t>(align, 64), size); }
 void avFree(void*, void* p) { free(p); }
-// decoded frames: physically contiguous, uncached (the codec engine writes them; we read them once per frame)
+// decoded frames + decoder memory: the codec engine opens this memory as a whole memblock
+// (sceCodecEngineOpenUnmapMemBlock), so each allocation must be its own USER_MAIN_PHYCONT block of exactly the
+// 1 MB-aligned size, at the block base (as in vitaGL's video_playback sample). A sub-allocation from a pool or
+// a padded block fails with 0x80020001 "Vdec Codec Engine cannot be Opened".
 struct Block { void* p; SceUID uid; };
 std::vector<Block> g_blocks;
 void* avAllocFrame(void*, uint32_t align, uint32_t size) {
-    uint32_t sz = (size + align + 0xFFFFF) & ~0xFFFFFu;
+    const uint32_t sz = (size + 0xFFFFF) & ~0xFFFFFu;          // block bases are 1 MB aligned, so any align <= 1 MB holds
+    if (align > 0x100000) { LOGE("avplayer frame alloc %u: alignment %u not supported", size, align); return nullptr; }
     SceUID uid = sceKernelAllocMemBlock("fsnr_avframe", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_NC_RW, sz, nullptr);
-    if (uid < 0) { LOGE("avplayer frame alloc %u: 0x%08X", size, (unsigned)uid); return nullptr; }
+    if (uid < 0) { LOGE("avplayer frame alloc %u: phycont 0x%08X", size, (unsigned)uid); return nullptr; }
     void* base = nullptr; sceKernelGetMemBlockBase(uid, &base);
-    void* p = (void*)(((uintptr_t)base + align - 1) & ~(uintptr_t)(align - 1));
-    g_blocks.push_back({p, uid});
-    return p;
+    g_blocks.push_back({base, uid});
+    LOGI("avplayer frame alloc %u (align %u): phycont block %u KB", size, align, sz >> 10);
+    return base;
 }
+void freeBlock(const Block& b) { sceKernelFreeMemBlock(b.uid); }
 void avFreeFrame(void*, void* p) {
-    for (size_t i = 0; i < g_blocks.size(); i++) if (g_blocks[i].p == p) { sceKernelFreeMemBlock(g_blocks[i].uid); g_blocks.erase(g_blocks.begin() + i); return; }
+    for (size_t i = 0; i < g_blocks.size(); i++) if (g_blocks[i].p == p) { freeBlock(g_blocks[i]); g_blocks.erase(g_blocks.begin() + i); return; }
 }
+void avEvent(void*, int32_t id, int32_t src, void*) { LOGI("avplayer event 0x%X (source %d)", (unsigned)id, (int)src); }
 std::string baseName(const std::string& stem) { size_t s = stem.rfind('/'); return s == std::string::npos ? stem : stem.substr(s + 1); }
 }
 
 struct MovieImpl {
     SceAvPlayerHandle h = 0;
     bool hasAudio = false, got = false;
+    int frames = 0; uint64_t t0 = 0; bool ended = false;
     SceAvPlayerFrameInfo fr{};
 };
 
@@ -44,10 +53,13 @@ bool Movie::open(const std::string& stem) {
     SceAvPlayerInitData init{};
     init.memoryReplacement.allocate = avAlloc; init.memoryReplacement.deallocate = avFree;
     init.memoryReplacement.allocateTexture = avAllocFrame; init.memoryReplacement.deallocateTexture = avFreeFrame;
+    init.eventReplacement.eventCallback = avEvent;
     init.basePriority = 0xA0;
-    init.numOutputVideoFrameBuffers = 2;
+    init.numOutputVideoFrameBuffers = 4;   // vitaGL sample: >= 3 with double buffering
     init.autoStart = SCE_TRUE;
     auto* m = new MovieImpl;
+    m->t0 = sceKernelGetProcessTimeWide();
+    vitaLogMemory("movie open");
     m->h = sceAvPlayerInit(&init);
     // the handle is a pointer (often >= 0x80000000, i.e. negative as an int); SCE errors are 0x80xxxxxx
     auto isErr = [](int r) { return ((unsigned)r >> 24) == 0x80; };
@@ -66,8 +78,16 @@ bool Movie::open(const std::string& stem) {
 bool Movie::update(float) {
     if (!impl) return false;
     SceAvPlayerFrameInfo f{};
-    if (sceAvPlayerGetVideoData(impl->h, &f)) { impl->fr = f; impl->got = true; }
-    return sceAvPlayerIsActive(impl->h) == SCE_TRUE;
+    if (sceAvPlayerGetVideoData(impl->h, &f)) {
+        if (!impl->frames++) LOGI("movie: first frame %ux%u after %llu ms", (unsigned)f.details.video.width, (unsigned)f.details.video.height,
+                                  (unsigned long long)((sceKernelGetProcessTimeWide() - impl->t0) / 1000));
+        impl->fr = f; impl->got = true;
+    }
+    SceAvPlayerFrameInfo a{};
+    for (int i = 0; i < 16 && sceAvPlayerGetAudioData(impl->h, &a); i++) {}   // a file with an audio track: drain it (the soundtrack plays from the .fcd)
+    bool active = sceAvPlayerIsActive(impl->h) == SCE_TRUE;
+    if (!active && !impl->ended) impl->ended = true, LOGI("movie: ended after %d frames, %llu ms", impl->frames, (unsigned long long)((sceKernelGetProcessTimeWide() - impl->t0) / 1000));
+    return active;
 }
 
 void Movie::draw() {
@@ -86,8 +106,14 @@ void Movie::close() {
     if (impl->hasAudio) g_audio.stopBgm(0);
     sceAvPlayerStop(impl->h);
     sceAvPlayerClose(impl->h);
+    // AvPlayer does not always hand its frame buffers back through deallocateTexture: free what is left,
+    // otherwise the next movie finds no phycont memory
+    if (!g_blocks.empty()) LOGI("movie: freeing %d leftover frame blocks", (int)g_blocks.size());
+    for (auto& b : g_blocks) freeBlock(b);
+    g_blocks.clear();
     delete impl; impl = nullptr;
 }
 
 // gallery buttons: mkvita.py stores the PC's 20 s frame as <stem>.thumb.png (design size 1280x720)
 TexPtr Movie::frameAt(const std::string& stem, float) { return g_gfx.vfsImage(stem + ".thumb.png"); }
+
