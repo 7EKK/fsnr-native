@@ -306,9 +306,10 @@ bool Game::loadFile(const std::string& path) {
     return true;
 }
 
-void Game::resetScene() {              // before starting a scene from outside the script (load, flowchart jump)
+void Game::resetScene(bool keepBgm) {  // before starting a scene from outside the script (load, flowchart jump, rewind)
     ui.clear();
-    g_audio.stopAll();
+    if (keepBgm) g_audio.stopAllButBgm(); else g_audio.stopAll();
+    ffBgmSet = false; ffBgm.clear();
     stack.clear(); msgq.clear(); wait = WNone; moves.clear();
     g_textbox.clear(); g_textbox.setStyle(TextStyle::Main); interlude = false; noSkip = lockReveal = clickSkipOff = false; cpsOverride = 0; demoL = demoP = 0;
     backlog.clear(); logCur.clear(); logVoice.clear(); lastVoice.clear();

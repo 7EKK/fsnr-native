@@ -372,7 +372,8 @@ private:
     static std::string flowChart(int route, int day);
     bool flowEvent(UIScreen& s, const SDL_Event& e);
     bool chartReached(const std::string& chart) const;
-    void resetScene();
+    void resetScene(bool keepBgm = false);   // keepBgm: rewind (the music is reconciled when the replay lands)
+    void ffBgmApply();
     Settings cfg;
     void applyConfig();
     float cfgGet(const std::string& key) const;
@@ -392,6 +393,7 @@ private:
     std::string saveDir;
     Flags nodeFlags;                  // flags as they were when the current scene started
     int clicks = 0;                   // click waits passed in the current scene
+    bool ffBgmSet = false, ffBgmLoop = true; std::string ffBgm;   // BGM state reached while fast-forwarding
     int ffTarget = -1;                // >= 0 while fast-forwarding a loaded save
     std::string lastVoice;
     std::vector<uint8_t> thumb; static constexpr int TW = 320, TH = 180;

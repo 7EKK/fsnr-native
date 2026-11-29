@@ -202,7 +202,16 @@ static Flags* pickFlags(const std::string& name, Flags& f, Flags& g) { return !n
 
 bool Game::isRead(int id) const { return gflags.count("_r:" + fc.name + ":" + std::to_string(id)) > 0; }
 
+// While a replay / load fast-forwards, BGM commands are only noted; the track that should be playing where the
+// replay lands is started then. The same track that is already playing keeps going (a rewind no longer restarts it).
+void Game::ffBgmApply() {
+    if (!ffBgmSet) return;
+    ffBgmSet = false;
+    if (ffBgm.empty()) g_audio.stopBgm(0); else g_audio.playBgm(ffBgm, 0, ffBgmLoop);
+}
+
 void Game::finishNode() {
+    if (ffTarget >= 0) ffBgmApply();
     ffTarget = -1;
     if (replayFrom) { returnToTitle(); return; }
     if (node >= 0) gflags["_r:" + fc.name + ":" + std::to_string(node)] = 1;   // read-scene tracking (skip / tint)
@@ -632,17 +641,22 @@ void Game::exec(const Cmd& c0) {
     // ---- sound ----
     if (n == "play" || n == "play_") { std::string f = file(); if (endsWith(f, ".ogg")) f.resize(f.size() - 4);
         noteBgm(f);
+        if (ffTarget >= 0) { ffBgmSet = true; ffBgm = f; ffBgmLoop = c.get("loop") != "false"; return; }   // applied on landing
         g_audio.playBgm(f, c.geti("time"), c.get("loop") != "false"); return; }
     if (n == "playpause") { g_audio.pauseBgm(); return; }
     if (n == "playresume") { g_audio.resumeBgm(); return; }
-    if (n == "xchgbgm") { std::string f = c.get("storage"); noteBgm(f); g_audio.xchgBgm(f, c.geti("time", 2000), c.geti("overlap", -1)); return; }
+    if (n == "xchgbgm") { std::string f = c.get("storage"); noteBgm(f);
+        if (ffTarget >= 0) { ffBgmSet = true; ffBgm = f; ffBgmLoop = true; return; }
+        g_audio.xchgBgm(f, c.geti("time", 2000), c.geti("overlap", -1)); return; }
     if (n == "doublecolumn") {   // two people speaking at once: the two lines stacked in one page
         { Cmd r0; r0.name = "r"; r0.line = c.line; msgq.insert(msgq.begin(), r0); }
         Cmd lo; lo.text = c.get("lower"); lo.line = c.line; textCmd(lo);
         Cmd r; r.name = "r"; r.line = c.line; msgq.insert(msgq.begin(), r);
         Cmd up; up.text = c.get("upper"); up.line = c.line; textCmd(up);
         return; }
-    if (n == "playstop" || n == "fadebgm" || n == "stopbgm") { g_audio.stopBgm(c.geti("time")); return; }
+    if (n == "playstop" || n == "fadebgm" || n == "stopbgm") {
+        if (ffTarget >= 0) { ffBgmSet = true; ffBgm.clear(); return; }
+        g_audio.stopBgm(c.geti("time")); return; }
     if (n == "say") { lastVoice = logVoice = c.get("storage"); if (!skipping()) g_audio.playVoice(lastVoice); return; }
     if (n == "se" || n == "se_") { gflags["se:" + toLower(basenameNoExt(file()))] = 1; if (!skipping()) g_audio.playSe(file(), false, 0, c.getf("volume", 100) / 100.f); return; }
     if (n == "seloop") { g_audio.playSe(file(), true, c.geti("time"), c.getf("volume", 100) / 100.f); return; }
@@ -929,6 +943,7 @@ void Game::notePage() {
     if (pageHist.size() > 1000) pageHist.erase(pageHist.begin(), pageHist.begin() + 200);
 }
 void Game::prevPage() {
+    if (SDL_getenv("FSNR_RWDBG")) LOGI("prevPage: fc=%s sf=%d wait=%d mode=%d ui=%zu ff=%d movie=%d hist=%zu fresh=%d", fc.name.c_str(), (int)(bool)sceneFlags, (int)wait, (int)mode, ui.size(), ffTarget, (int)movie.active(), pageHist.size(), (int)pageFresh);
     // PC: back to the first line of the previous page (from anywhere on the current one), crossing scenes
     if ((mode != MPlay && mode != MChoice) || !ui.empty() || ffTarget >= 0 || movie.active() || staff.running) return;
     if (!pageFresh && !pageHist.empty()) pageHist.pop_back();        // the page on screen
@@ -938,7 +953,7 @@ void Game::prevPage() {
     if (SDL_getenv("FSNR_RWDBG")) { std::string t; for (auto& x : pageHist) t += std::to_string(x.node) + ":" + std::to_string(x.clicks) + " "; LOGI("hist %s", t.c_str()); }
     skipMode = autoMode = false;
     flags = *m.flags;
-    resetScene();
+    resetScene(true);
     mode = MPlay;
     ffTarget = m.clicks;      // before startFlow: a replay never asks "Skip this scene?"; 0 too: land on the first line
     startFlow(m.fcf, m.node);
@@ -1062,7 +1077,7 @@ void Game::update(float dt) {
             heart.on = false; flash.on = false; if (warp.kind != Warp::None) warpEnd();
             if (wait == WClick || wait == WPage) {
                 notePage();
-                if (clicks >= ffTarget) { ffTarget = -1; LOGI("replay: landed on click %d (t=%.2f)", clicks, clockT); if (!lastVoice.empty()) g_audio.playVoice(lastVoice); break; }
+                if (clicks >= ffTarget) { ffTarget = -1; ffBgmApply(); LOGI("replay: landed on click %d (t=%.2f)", clicks, clockT); if (!lastVoice.empty()) g_audio.playVoice(lastVoice); break; }
                 advance();
             }
             run();

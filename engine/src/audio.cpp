@@ -3,9 +3,34 @@
 #include "vfs.h"
 #include "epk.h"
 #include <cstring>
+#include <cmath>
 #include <new>
 Audio g_audio;
 static const int VOICE_CH = 0, XF_CH = 1, SE_FIRST = 2, NCH = 17;
+
+// Headroom: SDL_mixer sums all channels into 16-bit samples and hard-clips the sum. The BGM is mastered close to
+// 0 dBFS (some tracks overshoot it), so music + a voice + SE regularly went past full scale and crackled for a
+// moment. Every channel is mixed 6 dB lower; the post-mix stage restores the level and a peak limiter turns the
+// rare peaks down smoothly instead of clipping them.
+static const float kHeadroom = 0.5f;
+static int mixVol(float v) { return std::clamp((int)std::lround(v * kHeadroom * MIX_MAX_VOLUME), 0, MIX_MAX_VOLUME); }
+static int g_outCh = 2;
+static float g_limEnv = 1.f;
+static void limiter(void*, Uint8* stream, int len) {
+    int16_t* p = (int16_t*)stream; const int n = len / 2, ch = g_outCh;
+    const float makeup = 1.f / kHeadroom, ceil = 32000.f;
+    static const float rel = 1.f / (0.08f * 48000.f);      // gain recovers over ~80 ms
+    float env = g_limEnv;
+    for (int i = 0; i + ch <= n; i += ch) {
+        float peak = 0;
+        for (int c = 0; c < ch; c++) peak = std::max(peak, std::fabs((float)p[i + c]) * makeup);
+        float target = peak > ceil ? ceil / peak : 1.f;
+        if (target < env) env = target; else env += (target - env) * rel;
+        float g = makeup * env;
+        for (int c = 0; c < ch; c++) p[i + c] = (int16_t)std::clamp((int)std::lround(p[i + c] * g), -32768, 32767);
+    }
+    g_limEnv = env;
+}
 
 static bool loadFcdImpl(const std::string& nameIn, Bytes& out);
 bool loadFcd(const std::string& nameIn, Bytes& out) {
@@ -57,7 +82,7 @@ bool Audio::playFile(const std::string& path) {
     musicData.swap(b2); b2.clear();
     music = Mix_LoadMUS_RW(SDL_RWFromConstMem(musicData.data(), (int)musicData.size()), 1);
     if (!music) { LOGE("music %s: %s", path.c_str(), Mix_GetError()); return false; }
-    Mix_VolumeMusic((int)(bgmVol * duck * MIX_MAX_VOLUME));
+    Mix_VolumeMusic(mixVol(bgmVol * duck));
     currentBgm = path;
     return Mix_PlayMusic(music, 1) == 0;
 }
@@ -67,6 +92,9 @@ bool Audio::init() {
     Mix_Init(MIX_INIT_OGG);
     Mix_AllocateChannels(NCH);
     Mix_ReserveChannels(2);
+    int fq = 0, ch = 0; Uint16 fmt = 0;
+    if (Mix_QuerySpec(&fq, &fmt, &ch) && fmt == AUDIO_S16SYS && ch > 0) { g_outCh = ch; Mix_SetPostMix(limiter, nullptr); }
+    else LOGE("audio: output format 0x%x, %d ch: no limiter", fmt, ch);
     ok = true; return true;
 }
 void Audio::shutdown() { stopAll(); if (ok) Mix_CloseAudio(); }
@@ -80,9 +108,10 @@ void Audio::playBgm(const std::string& name, int fadeMs, bool loop) {
     if (!loadFcd(name, musicData)) return;
     music = Mix_LoadMUS_RW(SDL_RWFromConstMem(musicData.data(), (int)musicData.size()), 1);
     if (!music) { LOGE("bgm %s: %s", name.c_str(), Mix_GetError()); return; }
-    Mix_VolumeMusic((int)(bgmVol * duck * MIX_MAX_VOLUME));
+    Mix_VolumeMusic(mixVol(bgmVol * duck));
     Mix_FadeInMusic(music, loop ? -1 : 1, fadeMs > 0 ? fadeMs : 0);
     currentBgm = name;
+    LOGI("bgm: %s", name.c_str());
 }
 void Audio::stopBgm(int fadeMs) {
     if (!ok) return;
@@ -132,14 +161,14 @@ void Audio::playVoice(const std::string& name) {
     if (!voice) { LOGE("voice %s: %s", name.c_str(), Mix_GetError()); return; }
     float g = voiceGain ? voiceGain(name) : 1.f;
     if (g <= 0) return;
-    Mix_Volume(VOICE_CH, (int)(voiceVol * g * MIX_MAX_VOLUME));
+    Mix_Volume(VOICE_CH, mixVol(voiceVol * g));
     Mix_PlayChannel(VOICE_CH, voice, 0);
 }
 void Audio::applyVolumes() {
     if (!ok) return;
-    Mix_VolumeMusic((int)(bgmVol * duck * MIX_MAX_VOLUME));
-    Mix_Volume(VOICE_CH, (int)(voiceVol * MIX_MAX_VOLUME));
-    if (xf) Mix_Volume(XF_CH, (int)(bgmVol * duck * MIX_MAX_VOLUME));
+    Mix_VolumeMusic(mixVol(bgmVol * duck));
+    Mix_Volume(VOICE_CH, mixVol(voiceVol));
+    if (xf) Mix_Volume(XF_CH, mixVol(bgmVol * duck));
 }
 void Audio::stopVoice() { if (ok) Mix_HaltChannel(VOICE_CH); }
 bool Audio::voicePlaying() const { return ok && Mix_Playing(VOICE_CH); }
@@ -150,14 +179,14 @@ void Audio::playSe(const std::string& name, bool loop, int fadeMs, float vol) {
     Mix_Chunk* c = chunk(name); if (!c) return;
     int ch = fadeMs > 0 ? Mix_FadeInChannel(-1, c, loop ? -1 : 0, fadeMs) : Mix_PlayChannel(-1, c, loop ? -1 : 0);
     if (ch < 0) return;
-    Mix_Volume(ch, (int)(seVol * vol * MIX_MAX_VOLUME));
+    Mix_Volume(ch, mixVol(seVol * vol));
     if (loop) loops[name] = ch;
 }
 void Audio::playSys(const std::string& name) {
     if (!ok || name.empty()) return;
     Mix_Chunk* c = chunk(name); if (!c) return;
     int ch = Mix_PlayChannel(-1, c, 0);
-    if (ch >= 0) Mix_Volume(ch, (int)(sysVol * MIX_MAX_VOLUME));
+    if (ch >= 0) Mix_Volume(ch, mixVol(sysVol));
 }
 void Audio::stopSe(const std::string& name, int fadeMs) {
     if (!ok) return;
@@ -169,6 +198,12 @@ void Audio::stopSe(const std::string& name, int fadeMs) {
         auto ci = chunks.find(name);
         if (ci != chunks.end() && Mix_GetChunk(c) == ci->second.second) stop(c);
     }
+}
+void Audio::stopAllButBgm() {
+    if (!ok) return;
+    Mix_HaltChannel(VOICE_CH);
+    for (int c = SE_FIRST; c < NCH; c++) Mix_HaltChannel(c);
+    loops.clear();
 }
 void Audio::stopAll() { if (!ok) return; xfCancel(); Mix_HaltChannel(-1); Mix_HaltMusic(); loops.clear(); currentBgm.clear(); }
 
@@ -201,7 +236,7 @@ void Audio::xchgBgm(const std::string& name, int timeMs, int overlapMs) {
     // KAG xchgbgm: the old track fades out over `time`; the new one starts (time - overlap) later and
     // fades in over `time`, so both are heard for `overlap` ms
     Mix_FadeOutMusic(timeMs);
-    Mix_Volume(XF_CH, (int)(bgmVol * duck * MIX_MAX_VOLUME));
+    Mix_Volume(XF_CH, mixVol(bgmVol * duck));
     int ov = overlapMs < 0 ? timeMs : std::min(overlapMs, timeMs);
     xfDelay = (timeMs - ov) / 1000.f; xfFade = timeMs;
     if (xfDelay <= 0) Mix_FadeInChannel(XF_CH, xf, -1, timeMs);
@@ -224,7 +259,7 @@ void Audio::tick(float dt) {
     musicData.swap(xfData);
     music = Mix_LoadMUS_RW(SDL_RWFromConstMem(musicData.data(), (int)musicData.size()), 1);
     if (music) {
-        Mix_VolumeMusic((int)(bgmVol * duck * MIX_MAX_VOLUME));
+        Mix_VolumeMusic(mixVol(bgmVol * duck));
         Mix_PlayMusic(music, -1);
         Mix_SetMusicPosition(pos);
     }

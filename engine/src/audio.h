@@ -27,6 +27,7 @@ public:
     void playSys(const std::string& name);              // menu sounds at the system volume
     void stopSe(const std::string& name, int fadeMs);   // "" = all
     void stopAll();
+    void stopAllButBgm();                                 // voice + SE (rewind: the music keeps playing)
     float bgmVol = 0.7f, seVol = 0.8f, voiceVol = 1.0f, sysVol = 0.8f, duck = 1.0f;
     void applyVolumes();                                  // live update after a config change / ducking
     std::string currentBgm;
