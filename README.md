@@ -33,8 +33,9 @@ PS Vita (PS Vita 1000, screenshots taken on the console, 960x544):
 | | |
 |---|---|
 | ![Title](docs/screenshots/vita/title.jpg) | ![Menu](docs/screenshots/vita/menu.jpg) |
-| ![Prologue](docs/screenshots/vita/prologue_cg.jpg) | ![Text](docs/screenshots/vita/prologue_text.jpg) |
-| ![Text](docs/screenshots/vita/prologue_oath.jpg) | ![Controls](docs/screenshots/vita/controls.jpg) |
+| ![Saber](docs/screenshots/vita/saber.jpg) | ![Prologue](docs/screenshots/vita/prologue_cg.jpg) |
+| ![Text](docs/screenshots/vita/prologue_text.jpg) | ![Text](docs/screenshots/vita/prologue_oath.jpg) |
+| ![Controls](docs/screenshots/vita/controls.jpg) | |
 
 ## Status
 
