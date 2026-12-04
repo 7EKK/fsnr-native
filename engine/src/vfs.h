@@ -1,6 +1,7 @@
 #pragma once
 #include "fpd.h"
 #include <memory>
+#include "mod_routes.h"
 
 struct Asset {            // entry of an inner pack (pack/<x>.dat described by pack/fileinfo_<x>.txt)
     FpdArchive* ar = nullptr; FpdEntry dat; uint64_t off = 0, size = 0;
@@ -23,9 +24,14 @@ public:
     bool readAsset(const Asset& a, Bytes& out);
     bool origSize(const std::string& path, int& w, int& h) const;   // design size of a downscaled pak image
     bool hasPak() const { return pak != nullptr; }
+    const ModRoutes& mod() const { return routes; }
+    const std::string& mountError() const { return error; }
     std::string root;                                              // the mounted game data directory
 private:
     bool mountArchive(const std::string& path);
+    bool indexModCatalogs();
+    ModRoutes routes;
+    std::string error;
     bool mountPak(const std::string& path);
     bool readPak(uint64_t off, uint32_t size, Bytes& out);
     struct PakFile* pak = nullptr; std::mutex pakMu;   // 64-bit offsets: vita.pak is > 4 GiB and Vita newlib has a 32-bit off_t

@@ -195,3 +195,8 @@ File format notes: [docs/FORMATS.md](docs/FORMATS.md).
   [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK) by Rinnegatamante (LGPL-3.0, statically linked: the
   complete source of this program is in this repository, so you can relink against a modified vitaGL),
   [math-neon](https://github.com/Rinnegatamante/math-neon) (MIT), SceShaccCgExt (LGPL-2.1), taiHEN stubs (MIT).
+
+
+## Experimental restoration mod compatibility
+
+See [the data-only compatibility guide](docs/restoration-compat.md). This branch provides startup resource profiles; full mod parity is not yet established.

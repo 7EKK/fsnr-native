@@ -118,6 +118,7 @@ int main(int argc, char** argv) {
 #endif
     if (!gfxOk) { fatal("graphics init failed"); return 1; }
     if (!g_vfs.mount(data)) {
+        if (!g_vfs.mountError().empty()) { fatal(g_vfs.mountError()); return 1; }
         fatal("Game data not found in " + data + "\nCopy boot.dat, smashboot.dat, pldep.dat and the obb/ folder from your Fate/stay night REMASTERED installation.");
         return 1;
     }
