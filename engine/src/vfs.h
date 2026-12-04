@@ -25,6 +25,7 @@ public:
     bool origSize(const std::string& path, int& w, int& h) const;   // design size of a downscaled pak image
     bool hasPak() const { return pak != nullptr; }
     const ModRoutes& mod() const { return routes; }
+    bool saveModPreference(const std::string& key, int value) { return routes.savePreference(root, key, value); }
     const std::string& mountError() const { return error; }
     std::string root;                                              // the mounted game data directory
 private:

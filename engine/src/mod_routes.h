@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 #include <cctype>
+#include <cstdio>
 #include <sstream>
 #include "pe_data.h"
 
@@ -11,8 +12,10 @@ struct ModRoutes {
     using Table = std::map<std::string, std::string>;
     Table content, music;
     std::string messages, repairs;
+    std::map<std::string, std::string> customMessages;
     bool enabled = false;
-    int edition = 0, profile = 0, musicEdition = 0;
+    int edition = 0, translation = 0, name = 0, violence = 0, profile = 0, musicEdition = 0;
+    int pendingEdition = 0, pendingTranslation = 0, pendingName = 0, pendingViolence = 0, pendingMusic = 0;
     std::string error;
 
     static bool number(const std::string& s, int max, int& n) {
@@ -25,6 +28,12 @@ struct ModRoutes {
         return n <= max;
     }
     static void stripCR(std::string& s) { if (!s.empty() && s.back() == '\r') s.pop_back(); }
+    void parseCustomMessages() {
+        customMessages.clear(); std::istringstream in(messages); std::string line;
+        while (std::getline(in, line)) { stripCR(line); size_t tab = line.find('\t');
+            if (tab != std::string::npos && tab != 0) customMessages.emplace(line.substr(0, tab), line.substr(tab + 1));
+        }
+    }
     static bool pathOK(const std::string& p) {
         return (p.compare(0, 5, "pack/") == 0 || p.compare(0, 10, "root/data/") == 0)
             && p.find("..") == std::string::npos && p.find('\\') == std::string::npos
@@ -38,7 +47,7 @@ struct ModRoutes {
         std::ifstream cfg(dir + "/fsnr-mod.ini", std::ios::binary);
         if (!cfg) return true;
         enabled = true;
-        std::string line; int translation = 0, name = 0, violence = 0;
+        std::string line; translation = name = violence = 0;
         bool haveEdition = false, haveMusic = false;
         while (std::getline(cfg, line)) {
             stripCR(line);
@@ -56,6 +65,8 @@ struct ModRoutes {
         }
         if (!haveEdition || !haveMusic) { error = "Set edition and music (0-3) in fsnr-mod.ini"; return false; }
         profile = profileId(edition != 3, violence != 0, translation, name);
+        pendingEdition = edition; pendingTranslation = translation; pendingName = name;
+        pendingViolence = violence; pendingMusic = musicEdition;
         auto embedded = pe_data::modResources(dir);
         std::ifstream localRoutes;
         std::istringstream embeddedRoutes;
@@ -66,9 +77,13 @@ struct ModRoutes {
             repairs = std::move(embedded["FSN_CG_PATCH_DOMAIN_REPAIRS"]);
             input = &embeddedRoutes;
         } else {
-            localRoutes.open(dir + "/fsnr-mod-routes.tsv", std::ios::binary);
-            input = &localRoutes;
+            localRoutes.open(dir + "/fsnr-mod-routes.tsv", std::ios::binary); input = &localRoutes;
+            std::ifstream localMessages(dir + "/fsnr-mod-messages.tsv", std::ios::binary);
+            if (localMessages) { std::ostringstream ss; ss << localMessages.rdbuf(); messages = ss.str(); }
+            std::ifstream localRepairs(dir + "/fsnr-mod-cg-repairs.tsv", std::ios::binary);
+            if (localRepairs) { std::ostringstream ss; ss << localRepairs.rdbuf(); repairs = ss.str(); }
         }
+        parseCustomMessages();
         auto& tsv = *input;
         if (!std::getline(tsv, line)) { error = "Missing restoration WINMM.dll or fsnr-mod-routes.tsv"; return false; }
         stripCR(line);
@@ -89,6 +104,23 @@ struct ModRoutes {
             if (!table.emplace(from, to).second) { error = "Duplicate route: " + from; return false; }
         }
         if (content.empty() || (musicEdition != 0 && music.empty())) { error = "Selected mod profile is absent"; return false; }
+        return true;
+    }
+    bool savePreference(const std::string& dir, const std::string& key, int value) {
+        if (!enabled) return false;
+        int e = pendingEdition, t = pendingTranslation, n = pendingName, v = pendingViolence, m = pendingMusic;
+        if (key == "edition" && value >= 0 && value <= 3) e = value;
+        else if (key == "translation" && value >= 0 && value <= 2) t = value;
+        else if (key == "name" && value >= 0 && value <= 2) n = value;
+        else if (key == "violence" && value >= 0 && value <= 1) v = value;
+        else if (key == "music" && value >= 0 && value <= 3) m = value;
+        else return false;
+        const std::string tmp = dir + "/fsnr-mod.ini.tmp", dst = dir + "/fsnr-mod.ini";
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc); if (!out) return false;
+        out << "edition=" << e << "\ntranslation=" << t << "\nname=" << n << "\nviolence=" << v << "\nmusic=" << m << "\n";
+        out.close();
+        if (!out || std::rename(tmp.c_str(), dst.c_str()) != 0) { std::remove(tmp.c_str()); return false; }
+        pendingEdition = e; pendingTranslation = t; pendingName = n; pendingViolence = v; pendingMusic = m;
         return true;
     }
     std::string resolve(const std::string& logical) const {

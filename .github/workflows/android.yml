@@ -25,6 +25,10 @@ jobs:
           /tmp/mod_cg_test
           g++ -std=c++17 -Wall -Wextra -Werror tests/pe_data_test.cpp -o /tmp/pe_data_test
           /tmp/pe_data_test
+          g++ -std=c++17 -Wall -Wextra -Werror tests/mod_script_test.cpp -o /tmp/mod_script_test
+          /tmp/mod_script_test
+          g++ -std=c++17 -Wall -Wextra -Werror tests/mod_gallery_test.cpp -o /tmp/mod_gallery_test
+          /tmp/mod_gallery_test
       - name: Build arm64 Android APK
         run: bash tools/build_android.sh
       - uses: actions/upload-artifact@v4
