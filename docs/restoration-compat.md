@@ -12,25 +12,35 @@ unmodified engine is used when fsnr-mod.ini is absent.
 2. Run the following on a PC (Python 3.8+), specifying the mod DLL and the folder
    that contains the game data:
 
-       python tools/import_mod.py /path/to/WINMM.dll /path/to/fsnr --edition 3 --music 3
+       python tools/import_mod.py /path/to/WINMM.dll /path/to/fsnr --edition 3 --music 0
 
-   The numbers above are example raw Windows menu IDs, not a recommended
-   soundtrack. Consult your mod version's menu settings. The extractor reads
+   The example selects Off artwork and the Remastered soundtrack. See the
+   verified menu values below. The extractor reads
    named PE resources; it does not execute the DLL. No resource data is committed.
 3. Build the APK with tools/build_android.sh. Copy the original required game
    files, modified obb archives, fsnr.keys, and the generated fsnr-mod*.tsv and
    fsnr-mod.ini files into the same Android fsnr data directory. Restart after
-   any config changes. Keep backups; do not load vanilla saves into a modified
-   script set.
+   any config changes. The native engine automatically separates saves for
+   each content/artwork/music combination to avoid invalid script positions.
+   This intentionally differs from the Windows mod; keep backups.
 
 ## Configuration
 
-Raw profile indices from the DLL: edition 1 = Bellandy catalog, 2 = Bishopcruz
-catalog, 3 = standard catalog selection. The content table uses
+Menu IDs verified from the DLL's static preference-name arrays:
+
+| Setting | 0 | 1 | 2 | 3 |
+| --- | --- | --- | --- | --- |
+| edition | Original | Bellandy | Bishopcruz | Off |
+| translation | Remastered | Mirror Moon | Hybrid | — |
+| name | Unchanged | Artoria | Arturia | — |
+| violence | Off | On | — | — |
+| music | Remastered | Original | PS2 | Remixed |
+
+The content table uses
 3 * (2 * (edition != 3) + violence) + translation + 12 * name.
-translation and name are raw indices 0-2, violence 0-1, music 1-3.
-The exact menu labels and default values beyond the artwork catalog mapping need
-verification against the installed mod. To disable, rename fsnr-mod.ini.
+Music 0 deliberately applies no separate music mappings. Defaults for the
+three optional CLI flags (translation/name/violence) are 0. To disable the
+compatibility layer, rename fsnr-mod.ini.
 
 ## Implemented
 

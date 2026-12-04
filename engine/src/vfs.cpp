@@ -195,7 +195,7 @@ bool Vfs::indexModCatalogs() {
                 uint64_t off = strtoull(f[3].c_str(), &end, 10);
                 if (f[3].empty() || f[3][0] == '-' || *end) { error = "Invalid catalog offset: " + target; return false; }
                 uint64_t size = strtoull(f[4].c_str(), &end, 10);
-                if (f[4].empty() || f[4][0] == '-' || *end || off > entry.size || size > entry.size - off) {
+                if (f[4].empty() || f[4][0] == '-' || *end || entry.raw != 0 || off > entry.size || size > entry.size - off) {
                     error = "Catalog range outside container: " + selected + " / " + f[0];
                     LOGE("%s", error.c_str()); return false;
                 }

@@ -29,6 +29,10 @@ int main() {
     assert(ModRoutes::hidden("root/data/options/a/test.ks"));
     assert(ModRoutes::hidden("pack/options/a/fileinfo_patch.txt"));
     assert(!ModRoutes::hidden("root/data/kag/test.ks"));
+    put("fsnr-mod.ini", "edition=0\ntranslation=1\nname=0\nviolence=0\nmusic=0\n");
+    assert(r.load(d.string()) && r.profile == 7 && r.music.empty());
+    assert(r.resolve("pack/fileinfo_patch.txt") == "pack/fileinfo_patch.txt");
+    assert(r.resolve("root/data/kag/test.ks") == "root/data/options/a/test.ks");
     put("fsnr-mod.ini", "edition=4\nmusic=2\n");
     assert(!r.load(d.string()));
     fs::remove_all(d);

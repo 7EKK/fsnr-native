@@ -36,7 +36,7 @@ struct ModRoutes {
         if (!cfg) return true;
         enabled = true;
         std::string line; int translation = 0, name = 0, violence = 0;
-        bool haveEdition = false;
+        bool haveEdition = false, haveMusic = false;
         while (std::getline(cfg, line)) {
             stripCR(line);
             if (line.empty() || line[0] == '#') continue;
@@ -44,14 +44,14 @@ struct ModRoutes {
             if (eq == std::string::npos) { error = "Invalid fsnr-mod.ini line"; return false; }
             auto k = line.substr(0, eq), v = line.substr(eq + 1);
             bool ok = false;
-            if (k == "edition") { ok = number(v, 3, edition) && edition >= 1; haveEdition = ok; }
+            if (k == "edition") { ok = number(v, 3, edition); haveEdition = ok; }
             else if (k == "translation") ok = number(v, 2, translation);
             else if (k == "name") ok = number(v, 2, name);
             else if (k == "violence") ok = number(v, 1, violence);
-            else if (k == "music") ok = number(v, 3, musicEdition) && musicEdition >= 1;
+            else if (k == "music") { ok = number(v, 3, musicEdition); haveMusic = ok; }
             if (!ok) { error = "Invalid mod option: " + k; return false; }
         }
-        if (!haveEdition || musicEdition == 0) { error = "Set edition and music (1-3) in fsnr-mod.ini"; return false; }
+        if (!haveEdition || !haveMusic) { error = "Set edition and music (0-3) in fsnr-mod.ini"; return false; }
         profile = profileId(edition != 3, violence != 0, translation, name);
         std::ifstream tsv(dir + "/fsnr-mod-routes.tsv", std::ios::binary);
         if (!std::getline(tsv, line)) { error = "Missing fsnr-mod-routes.tsv; run tools/import_mod.py"; return false; }
@@ -72,7 +72,7 @@ struct ModRoutes {
             auto& table = id == cp ? content : music;
             if (!table.emplace(from, to).second) { error = "Duplicate route: " + from; return false; }
         }
-        if (content.empty() || music.empty()) { error = "Selected mod profile is absent"; return false; }
+        if (content.empty() || (musicEdition != 0 && music.empty())) { error = "Selected mod profile is absent"; return false; }
         return true;
     }
     std::string resolve(const std::string& logical) const {
@@ -80,17 +80,13 @@ struct ModRoutes {
         std::string p = logical;
         // The Windows DLL redirects the two artwork catalogs before applying
         // the content profile, then selects the music-specific catalog variant.
-        if (edition != 3 && (p == "pack/fileinfo_patch.txt" || p == "pack/fileinfo_ex_pack.txt")) {
+        if ((edition == 1 || edition == 2) && (p == "pack/fileinfo_patch.txt" || p == "pack/fileinfo_ex_pack.txt")) {
             p = std::string("pack/") + (edition == 1 ? "cg_bellandy/" : "cg_bishopcruz/") + p.substr(5);
         }
         auto c = content.find(p);
         if (c != content.end()) p = c->second;
         auto m = music.find(p);
         if (m != music.end()) p = m->second;
-        else if (p == logical) {
-            m = music.find(logical);
-            if (m != music.end()) p = m->second;
-        }
         return p;
     }
     static bool hidden(const std::string& p) {

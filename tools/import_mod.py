@@ -71,11 +71,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("dll", type=Path, help="local restoration mod WINMM.dll (not system winmm.dll)")
     p.add_argument("data_dir", type=Path)
-    p.add_argument("--edition", type=int, choices=(1,2,3), required=True)
+    p.add_argument("--edition", type=int, choices=(0,1,2,3), required=True)
     p.add_argument("--translation", type=int, choices=(0,1,2), default=0)
     p.add_argument("--name", type=int, choices=(0,1,2), default=0)
     p.add_argument("--violence", type=int, choices=(0,1), default=0)
-    p.add_argument("--music", type=int, choices=(1,2,3), required=True)
+    p.add_argument("--music", type=int, choices=(0,1,2,3), required=True)
     a = p.parse_args()
     r = resources(a.dll.read_bytes())
     routes = r.get("FSN_CONTENT_ROUTES")
@@ -85,7 +85,9 @@ def main():
     if not rows or rows[0] != "profile\tpath\ttarget":
         p.error("unsupported route table format")
     profile = 3 * (2 * int(a.edition != 3) + a.violence) + a.translation + 12 * a.name
-    ids = {str(profile), f"music:{a.music}"}
+    ids = {str(profile)}
+    if a.music:
+        ids.add(f"music:{a.music}")
     selected = set()
     for row in rows[1:]:
         fields = row.split("\t")

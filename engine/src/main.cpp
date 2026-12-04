@@ -161,6 +161,16 @@ int main(int argc, char** argv) {
 #ifdef __vita__
     { std::string sd = data + "/saves"; mkdir(sd.c_str(), 0777); saves = sd + "/"; }
 #endif
+    // Script positions and gallery flags are profile-specific. Use a separate
+    // directory rather than letting a modified scene overwrite vanilla saves.
+    if (g_vfs.mod().enabled) {
+        const auto& m = g_vfs.mod();
+        std::string sd = saves + "mod-p" + std::to_string(m.profile) + "-e" +
+            std::to_string(m.edition) + "-m" + std::to_string(m.musicEdition);
+        mkdir(sd.c_str(), 0775);
+        if (access(sd.c_str(), W_OK) != 0) { fatal("Cannot create mod save directory: " + sd); return 1; }
+        saves = sd + "/";
+    }
     if (const char* sd = SDL_getenv("FSNR_SAVES")) { saves = sd; if (!saves.empty() && saves.back() != '/') saves += '/'; }   // tests: isolated saves
 
     Game game;
