@@ -99,7 +99,7 @@ python3 tools/genkeys.py "<game folder>"          # -> fsnr.keys (run the tools 
 1. Download `fsnr-native-android-<version>.apk` from [Releases](../../releases) and install it
    (allow installing from unknown sources). arm64 devices, Android 7+.
 2. Copy the game data and `fsnr.keys` into **one folder** on the phone. Any of these works:
-   `Download/fsnr/`, `Documents/fsnr/`, `fsnr/` on internal storage, or the app folder
+   `Download/fsnr/`, `Documents/fsnr/`, `fsnr/` on internal storage **or a removable microSD card** (complete removable installations take priority), or the app folder
    `Android/data/org.fsnr.port/files/` (adb only). Layout:
    ```
    fsnr/fsnr.keys  boot.dat  smashboot.dat  pldep.dat  pack00d.bin … patch01d.bin
@@ -200,3 +200,6 @@ File format notes: [docs/FORMATS.md](docs/FORMATS.md).
 ## Experimental restoration mod compatibility
 
 See [the data-only compatibility guide](docs/restoration-compat.md). This branch reads the local restoration DLL and derives game asset tables directly at startup, with no user-side Python requirement. Full mod parity is not yet established.
+
+
+Removable microSD: put the complete data folder at the card root as `fsnr/`, grant All files access when prompted, and launch. See [storage and mod setup](docs/restoration-compat.md#removable-microsd-storage). Use a filesystem that supports files larger than 4 GiB for large mod archives.

@@ -29,6 +29,31 @@ Older pre-extracted TSVs and fsnr-mod.ini are still supported. Linux headless
 tests can use FSNR_MOD_NO_PROMPT=1 with an existing config. To use vanilla,
 use a separate stock data directory without the mod DLL, config or modified archives.
 
+## Removable microSD storage
+
+Use a public folder named **fsnr** at the root of your microSD card
+(\`/storage/<volume-id>/fsnr/\`), or Download/fsnr or Documents/fsnr on that
+card. The APK automatically discovers mounted volumes and prefers complete
+removable-card installs over internal storage. No UUID or ADB is needed.
+The app-specific files directory on a removable card is also supported, but
+Android can delete it on uninstall. Public folders require All files access
+on Android 11+, as requested by the existing permission flow.
+
+Keep boot.dat, the other required archives, the original executable/media DLL
+(or fsnr.keys), and the mod DLL in the same selected directory. The obb
+subdirectory and the flat archive layout both work. No data is copied to
+internal storage. Mod configuration and saves (including gallery state,
+thumbnails and isolated profile saves) live alongside the selected data.
+The APK and Android-managed caches/preferences may still use internal storage.
+Existing saves are not migrated automatically: copy fsnr-saves from your old
+public data directory to the new one with the game closed. The legacy primary
+app-private save location is unchanged. If the SD save directory cannot be
+written, the app reports an error instead of silently creating internal saves.
+
+Use exFAT or another Android-supported filesystem with files larger than 4 GiB:
+FAT32 cannot hold the 9+ GB mod archive. Back up a card before formatting.
+Do not eject the card during play. Hardware testing is still required.
+
 ## Configuration
 
 Menu IDs verified from the DLL's static preference-name arrays:
