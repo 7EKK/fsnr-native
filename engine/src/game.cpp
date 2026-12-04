@@ -2,6 +2,7 @@
 #include "game.h"
 #include "json.h"
 #include "vfs.h"
+#include "mod_script.h"
 #include "epk.h"
 #include "audio.h"
 #include "text.h"
@@ -270,7 +271,9 @@ bool Game::callScript(const std::string& storage, const std::string& target, boo
         }
     }
     auto sc = std::make_shared<Script>();
-    parseScript(name, std::string(b.begin(), b.end()), *sc);
+    std::string scriptText(b.begin(), b.end());
+    if (g_vfs.mod().enabled) scriptText = mod_script::transform(g_vfs.mod(), name, scriptText);
+    parseScript(name, scriptText, *sc);
     Frame f{sc, 0};
     if (!target.empty()) { auto it = sc->labels.find(target); if (it != sc->labels.end()) f.pc = it->second; }
     if (replace && !stack.empty()) stack.back() = f; else stack.push_back(f);
@@ -936,6 +939,28 @@ void Game::advance() {
 void Game::notePage() {
     if (!pageFresh || fc.name.empty() || !sceneFlags) return;
     pageFresh = false;
+    // The restoration DLL unlocks gallery entries when their story page is read.
+    // Native Script objects retain the same *pageN labels, so use the active label.
+    bool modGalleryChanged = false;
+    if (!stack.empty() && stack.back().sc && g_vfs.mod().enabled) {
+        const Frame& frame = stack.back();
+        std::string scriptName = frame.sc->name;
+        size_t slash = scriptName.find_last_of("/\\");
+        if (slash != std::string::npos) scriptName = scriptName.substr(slash + 1);
+        int bestLabelIndex = -1; std::string currentPage;
+        for (const auto& label : frame.sc->labels) {
+            if (label.first.compare(0, 5, "*page") == 0 && label.second < frame.pc && label.second > bestLabelIndex) {
+                bestLabelIndex = label.second; currentPage = label.first;
+            }
+        }
+        for (const auto& policy : kModGalleryPolicies) {
+            if (policy.mode != 1 || (policy.violent && g_vfs.mod().violence == 0) || scriptName != policy.script) continue;
+            if (currentPage != "*page" + std::to_string(policy.page)) continue;
+            std::string key = "cg:" + toLower(modGalleryName(policy.id));
+            if (!gflags.count(key)) { gflags[key] = 1; modGalleryChanged = true; }
+        }
+    }
+    if (modGalleryChanged) saveGlobal();
     // a rewind replays pages that are still listed: keep one mark per (scene, click)
     for (auto it = pageHist.rbegin(); it != pageHist.rend() && it->fcf == fc.name && it->node == node; ++it)
         if (it->clicks == clicks) return;

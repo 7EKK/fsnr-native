@@ -129,10 +129,9 @@ static bool configureMod(const std::string& dir) {
     // its named resources, not its filename (the stock multimedia DLL is ignored).
     auto r=pe_data::modResources(dir);
     if(r.empty())return true;
+    // After first setup, the in-game options menu is authoritative.
     bool existing=access((dir+"/fsnr-mod.ini").c_str(),R_OK)==0;
-    int action=existing?modChoice("Restoration mod","Choose how to start.",{"Use saved settings","Configure mod"}):1;
-    if(action==0)return true;
-    if(action<0)return false;
+    if (existing) return true;
     int edition=modChoice("Restoration: artwork","Select artwork edition.",{"Off","Original","Bellandy","Bishopcruz"});
     if(edition<0)return false;
     const int artIds[]={3,0,1,2};

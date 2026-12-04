@@ -9,6 +9,7 @@
 #include "audio.h"
 #include "epk.h"
 #include "cg_table.h"
+#include "mod_gallery.h"
 #include <algorithm>
 #include <cmath>
 
@@ -16,6 +17,15 @@ using gut::Node;
 
 // ------------------------------------------------------------------ data tables (DAT epk: header row of name=type)
 namespace {
+static const std::vector<CgEntry>& allCgEntries() {
+    static const std::vector<CgEntry> entries = [] {
+        std::vector<CgEntry> v;
+        for (const auto& e : kCgTable) v.push_back(e);
+        if (g_vfs.mod().enabled) for (const auto& e : modGalleryEntries()) v.push_back({e.tab, e.name});
+        return v;
+    }();
+    return entries;
+}
 using Row = std::map<std::string, std::string>;
 std::vector<Row> loadDat(const std::string& name, const std::string& lang) {
     std::vector<Row> out;
@@ -124,9 +134,21 @@ bool Game::extraCmd(const std::string& n0, const Cmd& c) {
 
 void Game::noteCg(const std::string& file) {
     if (file.empty()) return;
-    std::string k = "cg:" + toLower(file);
-    if (gflags.count(k)) return;
-    for (auto& e : kCgTable) if (toLower(e.name) == k.substr(3)) { gflags[k] = 1; return; }
+    const std::string name = toLower(file);
+    if (isModViolenceCg(file.c_str()) && !g_vfs.mod().violence) return;
+    for (const auto& e : allCgEntries()) if (toLower(e.name) == name) {
+        const std::string key = "cg:" + name;
+        if (!gflags.count(key)) gflags[key] = 1;
+        break;
+    }
+    if (!g_vfs.mod().enabled) return;
+    bool changed = false;
+    for (const auto& policy : kModGalleryPolicies) {
+        if (policy.mode != 0 || policy.violent || !policy.asset[0] || toLower(policy.asset) != name) continue;
+        const std::string key = "cg:" + toLower(modGalleryName(policy.id));
+        if (!gflags.count(key)) { gflags[key] = 1; changed = true; }
+    }
+    if (changed) saveGlobal();
 }
 void Game::noteBgm(const std::string& name) { if (!name.empty()) gflags["bgm:" + toLower(name)] = 1; }
 
@@ -257,8 +279,8 @@ bool Game::extraEvent(UIScreen& s, const SDL_Event& e) {
             UIScreen* from = ui.size() >= 2 ? ui[ui.size() - 2].get() : nullptr;
             if (!from || from->ids.empty()) { uiPop(); return; }
             int n = (int)from->ids.size(), i = s.pick;
-            for (int k = 0; k < n; k++) { i = (i + d + n) % n; if (gflags.count("cg:" + toLower(kCgTable[from->ids[i]].name))) break; }
-            s.pick = i; s.cgTex = g_gfx.image(toLower(kCgTable[from->ids[i]].name));
+            for (int k = 0; k < n; k++) { i = (i + d + n) % n; if (gflags.count("cg:" + toLower(allCgEntries()[from->ids[i]].name))) break; }
+            s.pick = i; s.cgTex = g_gfx.image(toLower(allCgEntries()[from->ids[i]].name));
         };
         if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) { float x = (float)e.button.x; if (x < Gfx::W * 0.2f) step(-1); else if (x > Gfx::W * 0.8f) step(1); else uiPop(); return true; }
         if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_RIGHT) { uiPop(); return true; }
@@ -1012,6 +1034,15 @@ void Game::openPicture() {
 }
 
 void Game::pictureShow(UIScreen& s) {
+    if (g_vfs.mod().enabled) {
+        bool migrated = false;
+        for (const auto& policy : kModGalleryPolicies) if (policy.mode == 0 && !policy.violent && policy.asset[0]) {
+            const std::string oldKey = "cg:" + toLower(policy.asset);
+            const std::string newKey = "cg:" + toLower(modGalleryName(policy.id));
+            if (gflags.count(oldKey) && !gflags.count(newKey)) { gflags[newKey] = 1; migrated = true; }
+        }
+        if (migrated) saveGlobal();
+    }
     auto root = s.L.widget("menu_root");
     Node* tab = root ? root->find("tab") : nullptr;
     if (!tab) return;
@@ -1026,14 +1057,19 @@ void Game::pictureShow(UIScreen& s) {
     tmpl->visible = false;
     const int cols = 6; const float px = 162, py = 96;
     int k = 0;
-    for (int i = 0; i < (int)(sizeof kCgTable / sizeof kCgTable[0]); i++) {
-        if (kCgTable[i].tab != s.tab) continue;
+    const auto& cgTable = allCgEntries();
+    for (int i = 0; i < (int)cgTable.size(); i++) {
+        if (cgTable[i].tab != s.tab || (isModViolenceCg(cgTable[i].name) && !g_vfs.mod().violence)) continue;
         gut::NodeP n = gut::clone(*tmpl, c);
         n->visible = true; n->kPos.clear(); n->x = (k % cols) * px; n->y = (k / cols) * py;
         n->xsi = "ButtonComponentNode"; n->action = "it:" + std::to_string(k);
         if (Node* sel = n->find("select")) sel->visible = false;
-        bool open = gflags.count("cg:" + toLower(kCgTable[i].name)) > 0;
-        if (open) if (Node* th = n->find("img_thumbnail")) { th->image = "asset:thumb_" + toLower(kCgTable[i].name); th->kColor.clear(); th->kAlpha.clear(); th->mul = {1, 1, 1, 1}; th->alpha = 1; th->blend = 0; }
+        bool open = gflags.count("cg:" + toLower(cgTable[i].name)) > 0;
+        if (open) if (Node* th = n->find("img_thumbnail")) {
+            std::string image = "thumb_" + toLower(cgTable[i].name);
+            if (!g_vfs.asset(image)) image = toLower(cgTable[i].name);
+            th->image = "asset:" + image; th->kColor.clear(); th->kAlpha.clear(); th->mul = {1, 1, 1, 1}; th->alpha = 1; th->blend = 0;
+        }
         else n->disabled = true;
         c->kids.push_back(n); s.added.push_back(n); s.ids.push_back(i);
         k++;
@@ -1054,7 +1090,7 @@ bool Game::pictureKey(UIScreen& s, SDL_Keycode k) {
     }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE || k == SDLK_z) {
         if (s.hoverItem < 0 || s.hoverItem >= n) return false;      // nothing highlighted: Back button etc.
-        if (gflags.count("cg:" + toLower(kCgTable[s.ids[s.hoverItem]].name))) { if (gut::Layout::sfx && !s.L.seClick.empty()) gut::Layout::sfx(s.L.seClick); openCg(s, s.hoverItem); }
+        if (gflags.count("cg:" + toLower(allCgEntries()[s.ids[s.hoverItem]].name))) { if (gut::Layout::sfx && !s.L.seClick.empty()) gut::Layout::sfx(s.L.seClick); openCg(s, s.hoverItem); }
         return true;
     }
     int d = k == SDLK_LEFT ? -1 : k == SDLK_RIGHT ? 1 : k == SDLK_UP ? -cols : k == SDLK_DOWN ? cols : 0;
@@ -1109,7 +1145,7 @@ bool Game::listKey(UIScreen& s, SDL_Keycode k) {
 
 void Game::openCg(UIScreen& from, int i) {
     if (i < 0 || i >= (int)from.ids.size()) return;
-    const char* name = kCgTable[from.ids[i]].name;
+    const char* name = allCgEntries()[from.ids[i]].name;
     if (!gflags.count("cg:" + toLower(name))) return;
     UIScreen& s = uiPush("cg");
     s.pick = i;

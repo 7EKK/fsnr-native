@@ -101,3 +101,14 @@ not a complete release.
 For real data, check the startup log for the selected profile, catalog routes,
 and missing assets. Compare story, soundtrack, CGs, gallery and saves against the
 Windows mod with matching options. Test vanilla again without fsnr-mod.ini.
+
+
+## In-game restoration settings, gallery and scene compatibility
+
+The five DLL settings are now bound to the modded config2_h.gut button sets (artwork, translation, violent CG, name spelling and soundtrack). The native options menu writes selections to fsnr-mod.ini on the selected game-data volume. The displayed selection updates immediately; resource-profile changes take effect after restarting, and a restart-required toast is shown. First-run setup dialogs are only shown when no preferences file exists.
+
+The native gallery includes HCGV001-HCGV105 using the original picture_data.epk tab assignments and HCGV106-HCGV111 from the DLL's six violent-CG rows. The 105 natural-progression policies unlock on their specified source-image event or exact *pageN label in the named scenario. The six violent entries are shown only when violence is enabled and unlock at their story-page conditions. Existing source-image flags are migrated to the corresponding HCGV gallery IDs.
+
+Script loading now performs the DLL's 29-byte $$$message_10000_####_####$$$ custom-message replacement from FSN_CUSTOM_MESSAGES, then applies the six violent-CG resource substitutions to their specified scenario scripts and KAG command/attribute pairs. Comments are ignored. The supplied modified scenario archive contains all 89 referenced natural/violent page labels; the six source images were found in the expected active command attributes.
+
+The Windows flowchart-truncation and history-audio hooks are not copied as binary patches. They target Windows engine functions; fsnr-native has its own flowchart renderer and leaves backlog audio running, so there is no direct native hook to port. Revisit only if device testing exposes an equivalent native issue.

@@ -1087,6 +1087,11 @@ float Game::cfgGet(const std::string& k) const {
     if (k == "txtspd") { for (int i = 0; i < 3; i++) if (cfg.txtMs == kTxtPreset[i] && cfg.readMs == kTxtPreset[i]) return (float)i; return 3; }
     if (k == "mix") { for (int i = 0; i < 3; i++) if (cfg.bgm == kMix[i][0] && cfg.voice == kMix[i][1] && cfg.se == kMix[i][2]) return (float)i; return 3; }
     if (k == "lang") return lang == "jp" ? 0.f : lang == "us" ? 1.f : 2.f;
+    if (k == "mod:edition") return (float)g_vfs.mod().pendingEdition;
+    if (k == "mod:translation") return (float)g_vfs.mod().pendingTranslation;
+    if (k == "mod:name") return (float)g_vfs.mod().pendingName;
+    if (k == "mod:violence") return (float)g_vfs.mod().pendingViolence;
+    if (k == "mod:music") return (float)g_vfs.mod().pendingMusic;
     if (k == "autoLine") return cfg.autoLine;
     if (startsWith(k, "cv:")) { auto it = gflags.find(k); return it == gflags.end() ? 100.f : (float)(it->second - 1); }
     if (k == "autoPage") return cfg.autoPage;
@@ -1099,6 +1104,11 @@ float Game::cfgGet(const std::string& k) const {
 
 void Game::cfgSet(const std::string& k, float v) {
     int iv = (int)std::lround(v);
+    if (startsWith(k, "mod:")) {
+        if (g_vfs.saveModPreference(k.substr(4), iv)) toast("Restart required");
+        else toast("Unable to save mod settings");
+        return;
+    }
     if (k == "txtspd") { if (iv >= 0 && iv < 3) cfg.txtMs = cfg.readMs = kTxtPreset[iv]; }
     else if (k == "mix") { if (iv >= 0 && iv < 3) { cfg.bgm = kMix[iv][0]; cfg.voice = kMix[iv][1]; cfg.se = kMix[iv][2]; } }
     else if (k == "lang") { std::string l = iv == 0 ? "jp" : iv == 1 ? "us" : "ck"; if (l != lang) { setLang(l); gut::g_lang = l; } }
@@ -1142,7 +1152,7 @@ void Game::openConfig() {
         for (size_t i = 0; i < c.btns.size(); i++) {
             if (i >= labels.size()) { c.btns[i]->visible = false; continue; }
             c.btns[i]->toggle = true;
-            setTextIn(c.btns[i], "text", str(labels[i]));
+            setTextIn(c.btns[i], "text", startsWith(key, "mod:") ? labels[i] : str(labels[i]));
         }
         if (c.btns.size() > labels.size()) c.btns.resize(labels.size());
         s.ctls.push_back(c);
@@ -1193,6 +1203,13 @@ void Game::openConfig() {
         choice(basic, "btnset_sound", "mix", {"m_cnf_sound_v", "m_cnf_sound_n", "m_cnf_sound_b", "m_cnf_sound_c"}, 0);
         choice(basic, "btnset_save", "autosave", {"m_cnf_atsave_t", "m_cnf_atsave_f"}, 0);
         choice(basic, "btnset_language", "lang", {"m_cnf_lang_j", "m_cnf_lang_e", "m_cnf_lang_c"}, 0);
+        if (g_vfs.mod().enabled) {
+            choice(basic, "btnset_cg", "mod:edition", {"Original", "Bellandy", "Bishopcruz", "Off"}, 0);
+            choice(basic, "btnset_trans", "mod:translation", {"Remastered", "Mirror Moon", "Hybrid"}, 0);
+            choice(basic, "btnset_violent", "mod:violence", {"Off", "On"}, 0);
+            choice(basic, "btnset_artoria", "mod:name", {"Unchanged", "Artoria", "Arturia"}, 0);
+            choice(basic, "btnset_music", "mod:music", {"Remastered", "Original", "PS2", "Remixed"}, 0);
+        }
         if (Node* d = basic->find("btn_detail")) {
             setTextIn(d, "text", str("m_cnf_detail")); setTextIn(d, "text_sel", str("m_cnf_detail"));
             button(d, "sel_detail", 0);
