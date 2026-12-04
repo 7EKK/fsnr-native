@@ -1,4 +1,5 @@
 #include "vfs.h"
+#include "mod_cg.h"
 #include <cstdlib>
 #include <cstring>
 #include <set>
@@ -122,6 +123,8 @@ bool Vfs::mountArchive(const std::string& path) {
 // Mount all archives first, since a routed catalog/container can live in a
 // different archive. Preserve archive precedence and same-archive data lookup.
 bool Vfs::indexModCatalogs() {
+    mod_cg::Repairs repairs;
+    if (!repairs.load(root, routes.edition)) { error = repairs.error; return false; }
     auto isCatalog = [](const std::string& n) {
         return startsWith(n, "pack/fileinfo_") && endsWith(n, ".txt");
     };
@@ -175,6 +178,9 @@ bool Vfs::indexModCatalogs() {
             for (auto& line : split(std::string(txt.begin(), txt.end()), "\n")) {
                 auto f = split(trim(line), "::");
                 if (f.size() < 8) continue;
+                // The alternate artwork table supplies authoritative locations.
+                // Ignore the old catalog pointer for these records until verified.
+                if (f[1] == "webp" && repairs.records.count(mod_cg::key(f[0]))) continue;
                 std::string container = "pack/" + f[2];
                 auto selected = routes.resolve(container);
                 FpdArchive* dataAr = catalogAr;
@@ -209,6 +215,37 @@ bool Vfs::indexModCatalogs() {
             }
             LOGI("mod catalog %s -> %s: %d assets", n.c_str(), target.c_str(), cnt);
         }
+    }
+    if (!repairs.records.empty()) {
+        auto path = routes.resolve("pack/patch.dat");
+        auto physical = files.find(path);
+        if (physical == files.end() || physical->second.second.raw != 0) {
+            error = "Missing uncompressed CG repair container: " + path; return false;
+        }
+        auto* ar = physical->second.first;
+        const auto& entry = physical->second.second;
+        std::vector<std::pair<std::string, Asset>> pending;
+        for (const auto& kv : repairs.records) {
+            const auto& r = kv.second;
+            if (r.off > entry.size || r.size > entry.size - r.off) {
+                error = "CG repair range outside patch.dat: " + kv.first; return false;
+            }
+            Bytes b((size_t)r.size);
+            if (!ar->readRange(entry, r.off, b.data(), b.size()) ||
+                memcmp(b.data(), "RIFF", 4) || memcmp(b.data()+8, "WEBP", 4) ||
+                mod_cg::sha256(b.data(), b.size()) != r.hash) {
+                error = "CG repair media SHA-256 mismatch: " + kv.first; return false;
+            }
+            Asset a; a.ar = ar; a.dat = entry; a.off = r.off; a.size = r.size;
+            a.ext = "webp"; a.scale = 1.0f;
+            pending.emplace_back(kv.first, a);
+        }
+        for (const auto& kv : pending) {
+            auto& variants = assets[kv.first];
+            auto old = std::find_if(variants.begin(), variants.end(), [](const Asset& a) { return a.ext == "webp"; });
+            if (old == variants.end()) variants.push_back(kv.second); else *old = kv.second;
+        }
+        LOGI("mod CG repair: %d encoded assets verified", (int)pending.size());
     }
     return true;
 }
