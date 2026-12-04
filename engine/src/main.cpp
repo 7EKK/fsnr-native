@@ -23,7 +23,11 @@ static std::string findDataDir(int argc, char** argv) {
     std::vector<std::string> cand;
     if (const char* ext = SDL_AndroidGetExternalStoragePath()) cand.push_back(ext);   // /sdcard/Android/data/<pkg>/files
     for (const char* d : {"/storage/emulated/0/Download/fsnr", "/storage/emulated/0/Download", "/storage/emulated/0/Documents/fsnr", "/storage/emulated/0/fsnr"}) cand.push_back(d);
-    auto has = [](const std::string& d) { return access((d + "/boot.dat").c_str(), R_OK) == 0 && access((d + "/fsnr.keys").c_str(), R_OK) == 0; };
+    auto has = [](const std::string& d) {
+        auto readable=[&](const char* n){return access((d+"/"+n).c_str(),R_OK)==0;};
+        return readable("boot.dat") && (readable("fsnr.keys") ||
+            (readable("fsn2-win64vc14-release.exe") && readable("fzmedia-win64vc14-release-dynamic.dll")));
+    };
     for (int tries = 0; tries < 600; tries++) {        // up to 5 min: the user may be granting the permission right now
         for (auto& d : cand) if (has(d)) return d;
         SDL_PumpEvents(); SDL_Delay(500);
@@ -53,6 +57,43 @@ void vitaLogMemory(const char* when);
 static void fatal(const std::string& msg) {
     LOGE("%s", msg.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "fsnr-native", msg.c_str(), nullptr);
+}
+
+// SDL's Android implementation displays these dialogs on the activity UI thread.
+// The engine only mounts one profile per run, so changes never invalidate live
+// script pointers, audio buffers, or cached textures.
+static int modChoice(const char* title,const char* message,const std::vector<const char*>& options) {
+    std::vector<SDL_MessageBoxButtonData> buttons;
+    for(size_t i=0;i<options.size();i++)buttons.push_back({i==0?SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT:0u,int(i),options[i]});
+    SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION,nullptr,title,message,int(buttons.size()),buttons.data(),nullptr};
+    int answer=-1;
+    if(SDL_ShowMessageBox(&box,&answer)!=0)return -1;
+    return answer;
+}
+static bool configureMod(const std::string& dir) {
+    // Legacy extracted tables still work. A genuine mod DLL is identified by
+    // its named resources, not its filename (the stock multimedia DLL is ignored).
+    auto r=pe_data::modResources(dir);
+    if(r.empty())return true;
+    bool existing=access((dir+"/fsnr-mod.ini").c_str(),R_OK)==0;
+    int action=existing?modChoice("Restoration mod","Choose how to start.",{"Use saved settings","Configure mod"}):1;
+    if(action==0)return true;
+    if(action<0)return false;
+    int edition=modChoice("Restoration: artwork","Select artwork edition.",{"Off","Original","Bellandy","Bishopcruz"});
+    if(edition<0)return false;
+    const int artIds[]={3,0,1,2};
+    int translation=modChoice("Restoration: translation","Select translation.",{"Remastered","Mirror Moon","Hybrid"});
+    if(translation<0)return false;
+    int violence=modChoice("Restoration: violence","Use restored violent artwork?",{"Off","On"});
+    if(violence<0)return false;
+    int name=modChoice("Restoration: name","Select name spelling.",{"Unchanged","Artoria","Arturia"});
+    if(name<0)return false;
+    int music=modChoice("Restoration: soundtrack","Select music edition.",{"Remastered","Original","PS2","Remixed"});
+    if(music<0)return false;
+    std::string cfg="edition="+std::to_string(artIds[edition])+"\ntranslation="+std::to_string(translation)+
+        "\nname="+std::to_string(name)+"\nviolence="+std::to_string(violence)+"\nmusic="+std::to_string(music)+"\n";
+    if(!writeHostFile(dir+"/fsnr-mod.ini",cfg)){fatal("Cannot save restoration settings in "+dir);return false;}
+    return true;
 }
 
 int main(int argc, char** argv) {
@@ -93,8 +134,8 @@ int main(int argc, char** argv) {
     }
 
     std::string keyPath = data + "/fsnr.keys";
-    if (!g_keys.load(keyPath)) {
-        fatal("Missing/invalid " + keyPath + "\nGenerate it on your PC with:\n  python3 tools/genkeys.py <Fate stay night install dir>\nand copy it next to the game data.");
+    if (!g_keys.load(keyPath) && !g_keys.derive(data)) {
+        fatal("Missing/invalid fsnr.keys and cannot derive keys locally.\nCopy the original fsn2-win64vc14-release.exe and fzmedia-win64vc14-release-dynamic.dll beside boot.dat, or supply an existing fsnr.keys.");
         return 1;
     }
 #ifdef __vita__
@@ -117,6 +158,7 @@ int main(int argc, char** argv) {
     if (gfxOk) vitaLogMemory("gfx ok");
 #endif
     if (!gfxOk) { fatal("graphics init failed"); return 1; }
+    if (!SDL_getenv("FSNR_MOD_NO_PROMPT") && !configureMod(data)) return 1;
     if (!g_vfs.mount(data)) {
         if (!g_vfs.mountError().empty()) { fatal(g_vfs.mountError()); return 1; }
         fatal("Game data not found in " + data + "\nCopy boot.dat, smashboot.dat, pldep.dat and the obb/ folder from your Fate/stay night REMASTERED installation.");

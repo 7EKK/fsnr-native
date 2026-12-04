@@ -3,26 +3,31 @@
 This branch is a data-only compatibility layer for the restoration DLL's local
 resource tables. It does not load the Windows DLL, contain proprietary assets, or
 claim full behavioral parity. Use your own installed game and mod data. The
-unmodified engine is used when fsnr-mod.ini is absent.
+unmodified engine is used when no restoration DLL or profile is present.
 
-## Prepare
+## Android: no Python preparation
 
-1. Apply the Windows mod to your own Steam copy and keep all of its modified
-   archives. Prepare fsnr.keys from your game with the existing genkeys tool.
-2. Run the following on a PC (Python 3.8+), specifying the mod DLL and the folder
-   that contains the game data:
+Build with the Android GitHub Actions workflow or the existing build script.
+Install the APK and copy your own game files into Download/fsnr (or another
+supported game data directory). Include:
 
-       python tools/import_mod.py /path/to/WINMM.dll /path/to/fsnr --edition 3 --music 0
+- boot.dat, smashboot.dat, pldep.dat and all required obb archives, including
+  the mod's replacement archives (extract downloads first; do not copy .7z).
+- The mod's WINMM.dll, not the stock Windows multimedia library.
+- Either existing fsnr.keys **or** your original
+  fsn2-win64vc14-release.exe and fzmedia-win64vc14-release-dynamic.dll.
 
-   The example selects Off artwork and the Remastered soundtrack. See the
-   verified menu values below. The extractor reads
-   named PE resources; it does not execute the DLL. No resource data is committed.
-3. Build the APK with tools/build_android.sh. Copy the original required game
-   files, modified obb archives, fsnr.keys, and the generated fsnr-mod*.tsv and
-   fsnr-mod.ini files into the same Android fsnr data directory. Restart after
-   any config changes. The native engine automatically separates saves for
-   each content/artwork/music combination to avoid invalid script positions.
-   This intentionally differs from the Windows mod; keep backups.
+The APK derives the necessary asset tables in memory if fsnr.keys is absent.
+It recognizes the mod by the embedded FSN_CONTENT_ROUTES resource, parses its
+PE resource directory without executing Windows code, and displays configuration
+dialogs at startup. The selected options are saved as fsnr-mod.ini by the app.
+No Python, manually generated route TSVs or PC configuration steps are required.
+On subsequent launches choose saved settings or configure again.
+Changing profiles requires a restart and uses isolated saves.
+
+Older pre-extracted TSVs and fsnr-mod.ini are still supported. Linux headless
+tests can use FSNR_MOD_NO_PROMPT=1 with an existing config. To use vanilla,
+use a separate stock data directory without the mod DLL, config or modified archives.
 
 ## Configuration
 
@@ -39,8 +44,7 @@ Menu IDs verified from the DLL's static preference-name arrays:
 The content table uses
 3 * (2 * (edition != 3) + violence) + translation + 12 * name.
 Music 0 deliberately applies no separate music mappings. Defaults for the
-three optional CLI flags (translation/name/violence) are 0. To disable the
-compatibility layer, rename fsnr-mod.ini.
+three optional CLI flags (translation/name/violence) are 0. The startup dialog writes these IDs; manual editing is optional.
 
 ## Implemented
 
@@ -55,10 +59,10 @@ compatibility layer, rename fsnr-mod.ini.
 
 ## Not yet verified / missing
 
-The full modified obb archives were not supplied during development. Catalog
+The supplied modified patch00m.bin was inspected: 10,801 entries, all within archive bounds. All 3,783 text/script/image routing destinations were present (3,593 EPK, 186 KS and 4 WebP). The other 52 destinations (51 catalogs and one data container) were not present in that archive; the large companion archive remains unavailable. Catalog
 precedence, content/music/CG routing, and custom message behavior need real
 asset tests. The CG repair locations and encoded SHA-256 checks are implemented but not yet verified against the real patched media container. The Windows mod's additional domain-specific checks, runtime script transformations, extended gallery/flowchart behavior and history/audio corrections need separate work.
-Vita prebuilt packs are not supported. No in-game profile menu yet. The Android
+Vita prebuilt packs are not supported. Profile selection is available at startup; no live in-game switching yet. The Android
 APK has not been tested on hardware; this is a partial compatibility branch,
 not a complete release.
 

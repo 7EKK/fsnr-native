@@ -124,7 +124,7 @@ bool Vfs::mountArchive(const std::string& path) {
 // different archive. Preserve archive precedence and same-archive data lookup.
 bool Vfs::indexModCatalogs() {
     mod_cg::Repairs repairs;
-    if (!repairs.load(root, routes.edition)) { error = repairs.error; return false; }
+    if (!repairs.load(root, routes.edition, routes.repairs)) { error = repairs.error; return false; }
     auto isCatalog = [](const std::string& n) {
         return startsWith(n, "pack/fileinfo_") && endsWith(n, ".txt");
     };

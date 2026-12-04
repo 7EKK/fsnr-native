@@ -71,10 +71,13 @@ struct Repair { uint64_t off=0,size=0; std::string hash; };
 struct Repairs {
     std::map<std::string,Repair> records;
     std::string error;
-    bool load(const std::string& root, int edition) {
+    bool load(const std::string& root, int edition, const std::string& embedded = {}) {
         records.clear();error.clear();
         if(edition!=1&&edition!=2)return true;
-        std::ifstream in(root+"/fsnr-mod-cg-repairs.tsv",std::ios::binary);
+        std::ifstream local;
+        std::istringstream text(embedded);
+        if(embedded.empty())local.open(root+"/fsnr-mod-cg-repairs.tsv",std::ios::binary);
+        std::istream& in=embedded.empty()?static_cast<std::istream&>(local):static_cast<std::istream&>(text);
         std::string line;
         if(!std::getline(in,line)){error="Missing fsnr-mod-cg-repairs.tsv";return false;}
         ModRoutes::stripCR(line);

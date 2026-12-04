@@ -199,4 +199,4 @@ File format notes: [docs/FORMATS.md](docs/FORMATS.md).
 
 ## Experimental restoration mod compatibility
 
-See [the data-only compatibility guide](docs/restoration-compat.md). This branch provides startup resource profiles; full mod parity is not yet established.
+See [the data-only compatibility guide](docs/restoration-compat.md). This branch reads the local restoration DLL and derives game asset tables directly at startup, with no user-side Python requirement. Full mod parity is not yet established.

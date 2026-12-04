@@ -4,10 +4,13 @@
 #include <map>
 #include <string>
 #include <cctype>
+#include <sstream>
+#include "pe_data.h"
 
 struct ModRoutes {
     using Table = std::map<std::string, std::string>;
     Table content, music;
+    std::string messages, repairs;
     bool enabled = false;
     int edition = 0, profile = 0, musicEdition = 0;
     std::string error;
@@ -53,8 +56,21 @@ struct ModRoutes {
         }
         if (!haveEdition || !haveMusic) { error = "Set edition and music (0-3) in fsnr-mod.ini"; return false; }
         profile = profileId(edition != 3, violence != 0, translation, name);
-        std::ifstream tsv(dir + "/fsnr-mod-routes.tsv", std::ios::binary);
-        if (!std::getline(tsv, line)) { error = "Missing fsnr-mod-routes.tsv; run tools/import_mod.py"; return false; }
+        auto embedded = pe_data::modResources(dir);
+        std::ifstream localRoutes;
+        std::istringstream embeddedRoutes;
+        std::istream* input = nullptr;
+        if (!embedded.empty()) {
+            embeddedRoutes.str(std::move(embedded["FSN_CONTENT_ROUTES"]));
+            messages = std::move(embedded["FSN_CUSTOM_MESSAGES"]);
+            repairs = std::move(embedded["FSN_CG_PATCH_DOMAIN_REPAIRS"]);
+            input = &embeddedRoutes;
+        } else {
+            localRoutes.open(dir + "/fsnr-mod-routes.tsv", std::ios::binary);
+            input = &localRoutes;
+        }
+        auto& tsv = *input;
+        if (!std::getline(tsv, line)) { error = "Missing restoration WINMM.dll or fsnr-mod-routes.tsv"; return false; }
         stripCR(line);
         if (line != "profile\tpath\ttarget") { error = "Invalid routing table header"; return false; }
         auto cp = std::to_string(profile), mp = "music:" + std::to_string(musicEdition);
