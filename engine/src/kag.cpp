@@ -1,4 +1,5 @@
 #include "kag.h"
+#include "kag_lex.h"
 
 static void parseAttrs(const std::string& s, size_t i, Cmd& c) {
     size_t n = s.size();
@@ -28,7 +29,7 @@ void parseInline(const std::string& s, std::vector<Cmd>& out, int line) {
     while (i < s.size()) {
         if (s[i] == '[') {
             if (i + 1 < s.size() && s[i + 1] == '[') { buf += '['; i += 2; continue; }
-            size_t e = s.find(']', i);
+            size_t e = kagTagEnd(s, i + 1);
             if (e == std::string::npos) { buf += s.substr(i); break; }
             flush();
             Cmd c; c.line = line; parseAttrs(s.substr(i + 1, e - i - 1), 0, c); out.push_back(c);

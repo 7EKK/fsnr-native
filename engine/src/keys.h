@@ -9,5 +9,6 @@ struct Keys {
     uint8_t fcdSalt[0x4000];
     bool loaded = false;
     bool load(const std::string& path);
+    bool derive(const std::string& gameDir);
 };
 extern Keys g_keys;

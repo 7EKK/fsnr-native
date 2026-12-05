@@ -111,6 +111,24 @@ void TextDb::load(const std::string& lang) {
     map.clear();
     loadDir("root/data/epk/");
     if (lang != "jp") loadDir("root/data/locale/" + lang + "/epk/");
+    // The optional local message resource provides missing English labels.
+    // Existing selected EPK text remains authoritative; never override other languages.
+    if (g_vfs.mod().enabled && lang == "us") {
+        std::ifstream local;
+        std::istringstream text(g_vfs.mod().messages);
+        if (g_vfs.mod().messages.empty()) local.open(g_vfs.root + "/fsnr-mod-messages.tsv", std::ios::binary);
+        std::istream& in = g_vfs.mod().messages.empty() ? static_cast<std::istream&>(local) : static_cast<std::istream&>(text);
+        std::string line; int added = 0;
+        while (std::getline(in, line)) {
+            ModRoutes::stripCR(line);
+            auto tab = line.find('\t');
+            if (tab == std::string::npos || tab < 6) continue;
+            auto label = line.substr(0, tab);
+            if (!startsWith(label, "$$$") || !endsWith(label, "$$$")) continue;
+            added += map.emplace(label.substr(3, label.size() - 6), line.substr(tab + 1)).second;
+        }
+        LOGI("mod custom message fallbacks: %d", added);
+    }
     LOGI("text db: %d strings (%s)", (int)map.size(), lang.c_str());
 }
 

@@ -2,6 +2,7 @@
 #include "game.h"
 #include "json.h"
 #include "vfs.h"
+#include "mod_script.h"
 #include "epk.h"
 #include "audio.h"
 #include "text.h"
@@ -271,6 +272,7 @@ bool Game::callScript(const std::string& storage, const std::string& target, boo
     }
     auto sc = std::make_shared<Script>();
     parseScript(name, std::string(b.begin(), b.end()), *sc);
+    mod_script::apply(g_vfs.mod(), *sc);
     Frame f{sc, 0};
     if (!target.empty()) { auto it = sc->labels.find(target); if (it != sc->labels.end()) f.pc = it->second; }
     if (replace && !stack.empty()) stack.back() = f; else stack.push_back(f);
@@ -283,8 +285,9 @@ void Game::run() {
         if (!msgq.empty()) { Cmd c = msgq.front(); msgq.pop_front(); execMsg(c); continue; }
         if (stack.empty()) { finishNode(); continue; }
         Frame& f = stack.back();
-        if (f.pc >= f.sc->cmds.size()) { stack.pop_back(); continue; }
+        if (f.pc >= f.sc->cmds.size()) { noteModScriptEnd(*f.sc, f.pc); stack.pop_back(); continue; }
         const Cmd c = f.sc->cmds[f.pc++];
+        if (c.name == "return") noteModScriptEnd(*f.sc, f.pc);
         exec(c);
     }
 }
@@ -463,6 +466,7 @@ void Game::setBg(const std::string& name, bool clear) {
     if (name.empty() || name == "black" || name == "white" || name == "red") { bg = makeFill(name.empty() ? "black" : name); return; }
     bg = Spr(); bg.name = name; bg.t = g_gfx.image(name);
     if (!bg.t) { bg = makeFill("black"); return; }
+    noteCg(name);
     bg.w = (float)bg.t->w; bg.h = (float)bg.t->h;
     if (bg.w < Gfx::W) { float k = (float)Gfx::W / bg.w; bg.w *= k; bg.h *= k; }   // low-res assets
     bg.x = (Gfx::W - bg.w) / 2; bg.y = (Gfx::H - bg.h) / 2;
@@ -589,6 +593,7 @@ void Game::exec(const Cmd& c0) {
         else callScript(s, t, true);
         return; }
     if (n == "return") { if (!stack.empty()) stack.pop_back(); return; }
+    if (n == "displayedon") { noteCg(c.get("storage")); return; }
     if (n == "unlockachievement") { achUnlock(c.get("id")); return; }
     if (n == "eval") {
         // supports "f.x = 1", "sf.x += 2"; everything else ignored
@@ -666,7 +671,6 @@ void Game::exec(const Cmd& c0) {
     if (n == "bg" || n == "fadein" || isBgSwitch(n)) {
         if (endsWith(n, "T") && n != "bg") textOn = false;
         std::string f = file(); bool keep = c.has("noclear") && n != "bg" ? true : c.has("noclear");
-        noteCg(f);
         visual(c, [&] { setBg(f, !keep); bg.fx = c.get("fliplr") == "true"; bg.fy = c.get("flipud") == "true"; }, isBgSwitch(n) ? 600 : 0);
         return;
     }

@@ -1,6 +1,9 @@
 #include "vfs.h"
+#include "mod_cg.h"
 #include <cstdlib>
 #include <cstring>
+#include <set>
+#include <algorithm>
 #include <SDL.h>
 Vfs g_vfs;
 
@@ -87,7 +90,8 @@ bool Vfs::mountArchive(const std::string& path) {
     if (!a->open(path)) return false;
     FpdArchive* ar = a.get();
     for (auto& kv : ar->entries) files[kv.first] = {ar, kv.second};
-    // inner packs
+    if (routes.enabled) { archives.push_back(std::move(a)); return true; }
+    // inner packs (unmodified upstream path)
     for (auto& kv : ar->entries) {
         const std::string& n = kv.first;
         if (!startsWith(n, "pack/fileinfo_") || !endsWith(n, ".txt")) continue;
@@ -115,9 +119,145 @@ bool Vfs::mountArchive(const std::string& path) {
     return true;
 }
 
+// Index only logical catalogs, not every alternate catalog in the archives.
+// Mount all archives first, since a routed catalog/container can live in a
+// different archive. Preserve archive precedence and same-archive data lookup.
+bool Vfs::indexModCatalogs() {
+    mod_cg::Repairs repairs;
+    if (!repairs.load(root, routes.edition, routes.repairs)) { error = repairs.error; return false; }
+    auto isCatalog = [](const std::string& n) {
+        return startsWith(n, "pack/fileinfo_") && endsWith(n, ".txt");
+    };
+    std::set<std::string> catalogs;
+    for (const auto& kv : files) if (isCatalog(kv.first)) catalogs.insert(kv.first);
+    for (const auto& kv : routes.content) if (isCatalog(kv.first)) catalogs.insert(kv.first);
+    for (const auto& kv : routes.music) if (isCatalog(kv.first)) catalogs.insert(kv.first);
+    // Reject incomplete selected routes instead of silently playing mixed editions.
+    for (const auto& kv : routes.content) {
+        if (ModRoutes::hidden(kv.first)) continue;
+        if (!files.count(routes.resolve(kv.first))) {
+            error = "Missing selected mod resource: " + routes.resolve(kv.first);
+            LOGE("%s", error.c_str()); return false;
+        }
+    }
+    for (const auto& kv : routes.music) {
+        if (ModRoutes::hidden(kv.first)) continue;
+        if (!files.count(routes.resolve(kv.first))) {
+            error = "Missing selected music resource: " + routes.resolve(kv.first);
+            LOGE("%s", error.c_str()); return false;
+        }
+    }
+    for (auto& owner : archives) {
+        auto* ar = owner.get();
+        for (const auto& n : catalogs) {
+            auto target = routes.resolve(n);
+            auto physical = files.find(target);
+            if (physical == files.end()) {
+                error = "Missing selected catalog: " + target; return false;
+            }
+            FpdArchive* catalogAr = ar;
+            FpdEntry catalogEntry{};
+            auto local = ar->entries.find(n);
+            if (target == n) {
+                if (local == ar->entries.end()) continue;
+                catalogEntry = local->second;
+            } else {
+                auto original = files.find(n);
+                // A replacement is installed at the priority of its original
+                // catalog, or at its own archive's priority for a new catalog.
+                auto* slot = original == files.end() ? physical->second.first : original->second.first;
+                if (ar != slot) continue;
+                catalogAr = physical->second.first;
+                catalogEntry = physical->second.second;
+            }
+            Bytes txt;
+            if (!catalogAr->readAll(catalogEntry, txt)) {
+                error = "Cannot read catalog: " + target; return false;
+            }
+            int cnt = 0;
+            for (auto& line : split(std::string(txt.begin(), txt.end()), "\n")) {
+                auto f = split(trim(line), "::");
+                if (f.size() < 8) continue;
+                // The alternate artwork table supplies authoritative locations.
+                // Ignore the old catalog pointer for these records until verified.
+                if (f[1] == "webp" && repairs.records.count(mod_cg::key(f[0]))) continue;
+                std::string container = "pack/" + f[2];
+                auto selected = routes.resolve(container);
+                FpdArchive* dataAr = catalogAr;
+                FpdEntry entry{};
+                auto same = catalogAr->entries.find(selected);
+                auto sameOriginal = ar->entries.find(selected);
+                auto global = files.find(selected);
+                if (selected == container && same != catalogAr->entries.end()) entry = same->second;
+                else if (selected == container && sameOriginal != ar->entries.end()) {
+                    dataAr = ar; entry = sameOriginal->second;
+                } else if (global != files.end()) {
+                    dataAr = global->second.first; entry = global->second.second;
+                } else {
+                    error = "Missing catalog container: " + selected;
+                    LOGE("%s", error.c_str()); return false;
+                }
+                char* end = nullptr;
+                uint64_t off = strtoull(f[3].c_str(), &end, 10);
+                if (f[3].empty() || f[3][0] == '-' || *end) { error = "Invalid catalog offset: " + target; return false; }
+                uint64_t size = strtoull(f[4].c_str(), &end, 10);
+                if (f[4].empty() || f[4][0] == '-' || *end || entry.raw != 0 || off > entry.size || size > entry.size - off) {
+                    error = "Catalog range outside container: " + selected + " / " + f[0];
+                    LOGE("%s", error.c_str()); return false;
+                }
+                Asset as; as.ar = dataAr; as.dat = entry; as.off = off; as.size = size;
+                as.scale = (float)atof(f[7].c_str()); if (as.scale <= 0) as.scale = 1;
+                as.ext = f[1];
+                auto& variants = assets[toLower(f[0])];
+                auto prev = std::find_if(variants.begin(), variants.end(), [&](const Asset& x) { return x.ext == as.ext; });
+                if (prev == variants.end()) variants.push_back(as); else *prev = as;
+                cnt++;
+            }
+            LOGI("mod catalog %s -> %s: %d assets", n.c_str(), target.c_str(), cnt);
+        }
+    }
+    if (!repairs.records.empty()) {
+        auto path = routes.resolve("pack/patch.dat");
+        auto physical = files.find(path);
+        if (physical == files.end() || physical->second.second.raw != 0) {
+            error = "Missing uncompressed CG repair container: " + path; return false;
+        }
+        auto* ar = physical->second.first;
+        const auto& entry = physical->second.second;
+        std::vector<std::pair<std::string, Asset>> pending;
+        for (const auto& kv : repairs.records) {
+            const auto& r = kv.second;
+            if (r.off > entry.size || r.size > entry.size - r.off) {
+                error = "CG repair range outside patch.dat: " + kv.first; return false;
+            }
+            Bytes b((size_t)r.size);
+            if (!ar->readRange(entry, r.off, b.data(), b.size()) ||
+                memcmp(b.data(), "RIFF", 4) || memcmp(b.data()+8, "WEBP", 4) ||
+                mod_cg::sha256(b.data(), b.size()) != r.hash) {
+                error = "CG repair media SHA-256 mismatch: " + kv.first; return false;
+            }
+            Asset a; a.ar = ar; a.dat = entry; a.off = r.off; a.size = r.size;
+            a.ext = "webp"; a.scale = 1.0f;
+            pending.emplace_back(kv.first, a);
+        }
+        for (const auto& kv : pending) {
+            auto& variants = assets[kv.first];
+            auto old = std::find_if(variants.begin(), variants.end(), [](const Asset& a) { return a.ext == "webp"; });
+            if (old == variants.end()) variants.push_back(kv.second); else *old = kv.second;
+        }
+        LOGI("mod CG repair: %d encoded assets verified", (int)pending.size());
+    }
+    return true;
+}
+
 bool Vfs::mount(const std::string& dir) {
     root = dir;
-    if (mountPak(dir + "/vita.pak")) return exists("root/data/kag/prologue.fcf");
+    if (!routes.load(dir)) { error = routes.error; LOGE("%s", error.c_str()); return false; }
+    if (routes.enabled) LOGI("mod profile %d, artwork %d, music %d", routes.profile, routes.edition, routes.musicEdition);
+    if (mountPak(dir + "/vita.pak")) {
+        if (routes.enabled) { error = "Mod profiles require original FPD archives, not vita.pak"; return false; }
+        return exists("root/data/kag/prologue.fcf");
+    }
     // order matters: later archives override earlier ones (patches last)
     const char* names[] = {"boot.dat", "smashboot.dat", "pldep.dat",
         "obb/pack00d.bin", "obb/pack00m.bin", "obb/pack01d.bin", "obb/pack10d.bin", "obb/pack11d.bin",
@@ -134,20 +274,32 @@ bool Vfs::mount(const std::string& dir) {
         SDL_RWclose(t);
         if (mountArchive(p)) ok++;
     }
+    if (routes.enabled && !indexModCatalogs()) return false;
     return ok > 0 && exists("root/data/kag/prologue.fcf");
 }
 
-bool Vfs::exists(const std::string& p) const { return files.count(p) > 0 || pakFiles.count(p) > 0; }
+bool Vfs::exists(const std::string& p) const { auto q = routes.resolve(p); return files.count(q) > 0 || pakFiles.count(q) > 0; }
 
 bool Vfs::read(const std::string& p, Bytes& out) {
     if (pak) { auto pi = pakFiles.find(p); if (pi != pakFiles.end()) return readPak(pi->second.off, pi->second.size, out); }
-    auto it = files.find(p);
-    if (it == files.end()) return false;
+    auto q = routes.resolve(p);
+    auto it = files.find(q);
+    if (it == files.end()) { if (q != p) LOGE("mod route missing: %s -> %s", p.c_str(), q.c_str()); return false; }
     return it->second.first->readAll(it->second.second, out);
 }
 
 std::vector<std::string> Vfs::list(const std::string& prefix, const std::string& suffix) const {
     std::vector<std::string> r;
+    if (routes.enabled) {
+        std::set<std::string> logical;
+        auto add = [&](const std::string& p) {
+            if (!ModRoutes::hidden(p) && startsWith(p, prefix) && endsWith(p, suffix) && exists(p)) logical.insert(p);
+        };
+        for (const auto& kv : files) add(kv.first);
+        for (const auto& kv : routes.content) add(kv.first);
+        for (const auto& kv : routes.music) add(kv.first);
+        return {logical.begin(), logical.end()};
+    }
     for (auto& kv : files) if (startsWith(kv.first, prefix) && endsWith(kv.first, suffix)) r.push_back(kv.first);
     for (auto& kv : pakFiles) if (startsWith(kv.first, prefix) && endsWith(kv.first, suffix)) r.push_back(kv.first);
     return r;

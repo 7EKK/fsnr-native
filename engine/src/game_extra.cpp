@@ -9,6 +9,8 @@
 #include "audio.h"
 #include "epk.h"
 #include "cg_table.h"
+#include "mod_gallery.h"
+#include "mod_script.h"
 #include <algorithm>
 #include <cmath>
 
@@ -55,6 +57,31 @@ struct Db {
     }
 } g_db;
 std::string get(const Row& r, const char* k) { auto it = r.find(k); return it == r.end() ? "" : it->second; }
+
+// The selected picture_data table is authoritative: restoration profiles replace
+// and reorder stock entries, rather than simply appending another 105 entries.
+struct GalleryEntry { int tab; std::string name; };
+static const std::vector<GalleryEntry>& allCgEntries() {
+    static const std::vector<GalleryEntry> entries = [] {
+        std::vector<GalleryEntry> v;
+        if (g_vfs.mod().enabled) {
+            for (const auto& row : loadDat("picture_data", "jp")) {
+                auto name = get(row, "filename"), category = get(row, "category");
+                if (name.empty() || category.size() != 1 || category[0] < '0' || category[0] > '5') continue;
+                v.push_back({category[0]-'0', name});
+            }
+            if (v.empty()) LOGE("mod gallery: missing picture_data, using stock gallery");
+        }
+        if (v.empty()) for (const auto& e : kCgTable) v.push_back({e.tab, e.name});
+        if (g_vfs.mod().enabled && g_vfs.mod().violence) {
+            for (const auto& e : modGalleryEntries()) if (e.violent && g_vfs.asset(e.name))
+                v.push_back({e.tab, e.name});
+        }
+        LOGI("gallery: %zu images from selected profile", v.size());
+        return v;
+    }();
+    return entries;
+}
 
 // script servant names -> servant_data labels
 std::string svLabel(std::string n) {
@@ -124,9 +151,39 @@ bool Game::extraCmd(const std::string& n0, const Cmd& c) {
 
 void Game::noteCg(const std::string& file) {
     if (file.empty()) return;
-    std::string k = "cg:" + toLower(file);
-    if (gflags.count(k)) return;
-    for (auto& e : kCgTable) if (toLower(e.name) == k.substr(3)) { gflags[k] = 1; return; }
+    const std::string name = toLower(file);
+    const auto& mod = g_vfs.mod();
+    // Mod IDs are unlocked only by their own policies, not by preloading or
+    // displaying an image earlier in the scene.
+    const bool modId = startsWith(name, "hcgv");
+    if (!modId) for (const auto& e : allCgEntries()) if (toLower(e.name) == name) {
+        gflags["cg:" + name] = 1;
+        break;
+    }
+    if (!mod.enabled || mod.edition == 3) return;
+    bool changed = false;
+    for (const auto& policy : kModGalleryPolicies) {
+        if (policy.mode != 0 || policy.violent || !policy.asset[0] || toLower(policy.asset) != name) continue;
+        const std::string key = "cg:" + toLower(modGalleryName(policy.id));
+        if (!gflags.count(key)) { gflags[key] = 1; changed = true; }
+    }
+    if (changed) saveGlobal();
+}
+void Game::noteModScriptEnd(const Script& script, size_t pc) {
+    const auto& mod = g_vfs.mod();
+    if (!mod.enabled) return;
+    // The DLL policies point at the final non-dialogue *pageN of the scenario,
+    // usually a blackout followed by @return, not at a dialogue click.
+    bool changed = false;
+    for (const auto& policy : kModGalleryPolicies) {
+        if (policy.mode != 1 || mod_script::basename(script.name) != policy.script ||
+            (policy.violent ? mod.violence == 0 : mod.edition == 3)) continue;
+        auto label = script.labels.find("*page" + std::to_string(policy.page));
+        if (label == script.labels.end() || label->second < 0 || size_t(label->second) >= pc) continue;
+        const std::string key = "cg:" + toLower(modGalleryName(policy.id));
+        if (!gflags.count(key)) { gflags[key] = 1; changed = true; }
+    }
+    if (changed) saveGlobal();
 }
 void Game::noteBgm(const std::string& name) { if (!name.empty()) gflags["bgm:" + toLower(name)] = 1; }
 
@@ -257,8 +314,8 @@ bool Game::extraEvent(UIScreen& s, const SDL_Event& e) {
             UIScreen* from = ui.size() >= 2 ? ui[ui.size() - 2].get() : nullptr;
             if (!from || from->ids.empty()) { uiPop(); return; }
             int n = (int)from->ids.size(), i = s.pick;
-            for (int k = 0; k < n; k++) { i = (i + d + n) % n; if (gflags.count("cg:" + toLower(kCgTable[from->ids[i]].name))) break; }
-            s.pick = i; s.cgTex = g_gfx.image(toLower(kCgTable[from->ids[i]].name));
+            for (int k = 0; k < n; k++) { i = (i + d + n) % n; if (gflags.count("cg:" + toLower(allCgEntries()[from->ids[i]].name))) break; }
+            s.pick = i; s.cgTex = g_gfx.image(toLower(allCgEntries()[from->ids[i]].name));
         };
         if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) { float x = (float)e.button.x; if (x < Gfx::W * 0.2f) step(-1); else if (x > Gfx::W * 0.8f) step(1); else uiPop(); return true; }
         if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_RIGHT) { uiPop(); return true; }
@@ -1012,6 +1069,15 @@ void Game::openPicture() {
 }
 
 void Game::pictureShow(UIScreen& s) {
+    if (g_vfs.mod().enabled && g_vfs.mod().edition != 3) {
+        bool migrated = false;
+        for (const auto& policy : kModGalleryPolicies) if (policy.mode == 0 && !policy.violent && policy.asset[0]) {
+            const std::string oldKey = "cg:" + toLower(policy.asset);
+            const std::string newKey = "cg:" + toLower(modGalleryName(policy.id));
+            if (gflags.count(oldKey) && !gflags.count(newKey)) { gflags[newKey] = 1; migrated = true; }
+        }
+        if (migrated) saveGlobal();
+    }
     auto root = s.L.widget("menu_root");
     Node* tab = root ? root->find("tab") : nullptr;
     if (!tab) return;
@@ -1026,15 +1092,20 @@ void Game::pictureShow(UIScreen& s) {
     tmpl->visible = false;
     const int cols = 6; const float px = 162, py = 96;
     int k = 0;
-    for (int i = 0; i < (int)(sizeof kCgTable / sizeof kCgTable[0]); i++) {
-        if (kCgTable[i].tab != s.tab) continue;
+    const auto& cgTable = allCgEntries();
+    for (int i = 0; i < (int)cgTable.size(); i++) {
+        if (cgTable[i].tab != s.tab || (isModViolenceCg(cgTable[i].name.c_str()) && !g_vfs.mod().violence)) continue;
         gut::NodeP n = gut::clone(*tmpl, c);
         n->visible = true; n->kPos.clear(); n->x = (k % cols) * px; n->y = (k / cols) * py;
         n->xsi = "ButtonComponentNode"; n->action = "it:" + std::to_string(k);
         if (Node* sel = n->find("select")) sel->visible = false;
-        bool open = gflags.count("cg:" + toLower(kCgTable[i].name)) > 0;
-        if (open) if (Node* th = n->find("img_thumbnail")) { th->image = "asset:thumb_" + toLower(kCgTable[i].name); th->kColor.clear(); th->kAlpha.clear(); th->mul = {1, 1, 1, 1}; th->alpha = 1; th->blend = 0; }
-        else n->disabled = true;
+        bool open = gflags.count("cg:" + toLower(cgTable[i].name)) > 0;
+        n->disabled = !open;
+        if (open) if (Node* th = n->find("img_thumbnail")) {
+            std::string image = "thumb_" + toLower(cgTable[i].name);
+            if (!g_vfs.asset(image)) image = toLower(cgTable[i].name);
+            th->image = "asset:" + image; th->kColor.clear(); th->kAlpha.clear(); th->mul = {1, 1, 1, 1}; th->alpha = 1; th->blend = 0;
+        }
         c->kids.push_back(n); s.added.push_back(n); s.ids.push_back(i);
         k++;
     }
@@ -1054,7 +1125,7 @@ bool Game::pictureKey(UIScreen& s, SDL_Keycode k) {
     }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE || k == SDLK_z) {
         if (s.hoverItem < 0 || s.hoverItem >= n) return false;      // nothing highlighted: Back button etc.
-        if (gflags.count("cg:" + toLower(kCgTable[s.ids[s.hoverItem]].name))) { if (gut::Layout::sfx && !s.L.seClick.empty()) gut::Layout::sfx(s.L.seClick); openCg(s, s.hoverItem); }
+        if (gflags.count("cg:" + toLower(allCgEntries()[s.ids[s.hoverItem]].name))) { if (gut::Layout::sfx && !s.L.seClick.empty()) gut::Layout::sfx(s.L.seClick); openCg(s, s.hoverItem); }
         return true;
     }
     int d = k == SDLK_LEFT ? -1 : k == SDLK_RIGHT ? 1 : k == SDLK_UP ? -cols : k == SDLK_DOWN ? cols : 0;
@@ -1109,7 +1180,7 @@ bool Game::listKey(UIScreen& s, SDL_Keycode k) {
 
 void Game::openCg(UIScreen& from, int i) {
     if (i < 0 || i >= (int)from.ids.size()) return;
-    const char* name = kCgTable[from.ids[i]].name;
+    const std::string& name = allCgEntries()[from.ids[i]].name;
     if (!gflags.count("cg:" + toLower(name))) return;
     UIScreen& s = uiPush("cg");
     s.pick = i;
