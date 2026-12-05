@@ -474,7 +474,7 @@ void Game::flowHover(UIScreen& s) {       // per frame: sticky day / route label
     }
     if (auto ib = s.L.widget("menu_info")) {
         ib->visible = !sub.empty();
-        if (Node* t = ib->find("txt_title")) t->rt = sub;
+        if (Node* t = ib->find("txt_title")) { t->rt = sub; t->wrap = true; }
         if (Node* th = ib->find("img_thumb")) if (h) if (Node* src = h->find("img_thumb")) th->image = src->image;
     }
 }

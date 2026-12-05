@@ -271,9 +271,8 @@ bool Game::callScript(const std::string& storage, const std::string& target, boo
         }
     }
     auto sc = std::make_shared<Script>();
-    std::string scriptText(b.begin(), b.end());
-    if (g_vfs.mod().enabled) scriptText = mod_script::transform(g_vfs.mod(), name, scriptText);
-    parseScript(name, scriptText, *sc);
+    parseScript(name, std::string(b.begin(), b.end()), *sc);
+    mod_script::apply(g_vfs.mod(), *sc);
     Frame f{sc, 0};
     if (!target.empty()) { auto it = sc->labels.find(target); if (it != sc->labels.end()) f.pc = it->second; }
     if (replace && !stack.empty()) stack.back() = f; else stack.push_back(f);
@@ -286,8 +285,9 @@ void Game::run() {
         if (!msgq.empty()) { Cmd c = msgq.front(); msgq.pop_front(); execMsg(c); continue; }
         if (stack.empty()) { finishNode(); continue; }
         Frame& f = stack.back();
-        if (f.pc >= f.sc->cmds.size()) { stack.pop_back(); continue; }
+        if (f.pc >= f.sc->cmds.size()) { noteModScriptEnd(*f.sc, f.pc); stack.pop_back(); continue; }
         const Cmd c = f.sc->cmds[f.pc++];
+        if (c.name == "return") noteModScriptEnd(*f.sc, f.pc);
         exec(c);
     }
 }
@@ -466,6 +466,7 @@ void Game::setBg(const std::string& name, bool clear) {
     if (name.empty() || name == "black" || name == "white" || name == "red") { bg = makeFill(name.empty() ? "black" : name); return; }
     bg = Spr(); bg.name = name; bg.t = g_gfx.image(name);
     if (!bg.t) { bg = makeFill("black"); return; }
+    noteCg(name);
     bg.w = (float)bg.t->w; bg.h = (float)bg.t->h;
     if (bg.w < Gfx::W) { float k = (float)Gfx::W / bg.w; bg.w *= k; bg.h *= k; }   // low-res assets
     bg.x = (Gfx::W - bg.w) / 2; bg.y = (Gfx::H - bg.h) / 2;
@@ -592,6 +593,7 @@ void Game::exec(const Cmd& c0) {
         else callScript(s, t, true);
         return; }
     if (n == "return") { if (!stack.empty()) stack.pop_back(); return; }
+    if (n == "displayedon") { noteCg(c.get("storage")); return; }
     if (n == "unlockachievement") { achUnlock(c.get("id")); return; }
     if (n == "eval") {
         // supports "f.x = 1", "sf.x += 2"; everything else ignored
@@ -669,7 +671,6 @@ void Game::exec(const Cmd& c0) {
     if (n == "bg" || n == "fadein" || isBgSwitch(n)) {
         if (endsWith(n, "T") && n != "bg") textOn = false;
         std::string f = file(); bool keep = c.has("noclear") && n != "bg" ? true : c.has("noclear");
-        noteCg(f);
         visual(c, [&] { setBg(f, !keep); bg.fx = c.get("fliplr") == "true"; bg.fy = c.get("flipud") == "true"; }, isBgSwitch(n) ? 600 : 0);
         return;
     }
@@ -939,28 +940,6 @@ void Game::advance() {
 void Game::notePage() {
     if (!pageFresh || fc.name.empty() || !sceneFlags) return;
     pageFresh = false;
-    // The restoration DLL unlocks gallery entries when their story page is read.
-    // Native Script objects retain the same *pageN labels, so use the active label.
-    bool modGalleryChanged = false;
-    if (!stack.empty() && stack.back().sc && g_vfs.mod().enabled) {
-        const Frame& frame = stack.back();
-        std::string scriptName = frame.sc->name;
-        size_t slash = scriptName.find_last_of("/\\");
-        if (slash != std::string::npos) scriptName = scriptName.substr(slash + 1);
-        int bestLabelIndex = -1; std::string currentPage;
-        for (const auto& label : frame.sc->labels) {
-            if (label.first.compare(0, 5, "*page") == 0 && label.second < frame.pc && label.second > bestLabelIndex) {
-                bestLabelIndex = label.second; currentPage = label.first;
-            }
-        }
-        for (const auto& policy : kModGalleryPolicies) {
-            if (policy.mode != 1 || (policy.violent && g_vfs.mod().violence == 0) || scriptName != policy.script) continue;
-            if (currentPage != "*page" + std::to_string(policy.page)) continue;
-            std::string key = "cg:" + toLower(modGalleryName(policy.id));
-            if (!gflags.count(key)) { gflags[key] = 1; modGalleryChanged = true; }
-        }
-    }
-    if (modGalleryChanged) saveGlobal();
     // a rewind replays pages that are still listed: keep one mark per (scene, click)
     for (auto it = pageHist.rbegin(); it != pageHist.rend() && it->fcf == fc.name && it->node == node; ++it)
         if (it->clicks == clicks) return;

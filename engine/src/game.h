@@ -336,6 +336,7 @@ private:
     // ---- extras / gallery (game_extra.cpp) ----
     bool extraCmd(const std::string& n, const Cmd& c);      // unlock tags (servant info, weapons, CG / BGM tracking)
     void noteCg(const std::string& file);
+    void noteModScriptEnd(const Script& script, size_t pc);
     void noteBgm(const std::string& name);
     void toast(const std::string& label);
     void toastUpdate(float dt); void toastDraw();

@@ -22,7 +22,7 @@ It recognizes the mod by the embedded FSN_CONTENT_ROUTES resource, parses its
 PE resource directory without executing Windows code, and displays configuration
 dialogs at startup. The selected options are saved as fsnr-mod.ini by the app.
 No Python, manually generated route TSVs or PC configuration steps are required.
-On subsequent launches choose saved settings or configure again.
+On subsequent launches the saved options are used automatically; change them in the game's configuration menu.
 Changing profiles requires a restart and uses isolated saves.
 
 Older pre-extracted TSVs and fsnr-mod.ini are still supported. Linux headless
@@ -112,3 +112,9 @@ The native gallery includes HCGV001-HCGV105 using the original picture_data.epk 
 Script loading now performs the DLL's 29-byte $$$message_10000_####_####$$$ custom-message replacement from FSN_CUSTOM_MESSAGES, then applies the six violent-CG resource substitutions to their specified scenario scripts and KAG command/attribute pairs. Comments are ignored. The supplied modified scenario archive contains all 89 referenced natural/violent page labels; the six source images were found in the expected active command attributes.
 
 The Windows flowchart-truncation and history-audio hooks are not copied as binary patches. They target Windows engine functions; fsnr-native has its own flowchart renderer and leaves backlog audio running, so there is no direct native hook to port. Revisit only if device testing exposes an equivalent native issue.
+
+## Correctness fixes after inspecting the actual mod archives
+
+The supplied mod's picture_data EPK was decoded for multiple profiles. Off has no HCGV restoration entries; enabled artwork profiles have 105, with replacement and ordering information. Gallery enumeration now follows the selected table rather than appending duplicate entries. Story-based unlocks are checked at scenario return/end: the recorded page numbers refer to the final non-dialogue cleanup page, so waiting for a text click there was incorrect. The violent-artwork mapping is applied to parsed command attributes instead of rewriting source strings. Custom dialogue remains label-based and is resolved through the localized TextDb, with English fallbacks only when the chosen EPK lacks a label. Quoted brackets are handled in inline commands, and flowchart hover text wraps. These changes preserve the original script IDs and normal read/backlog behavior.
+
+The 9,639,104,447-byte companion archive was downloaded and its 76-entry outer FPD index decoded; all entry ranges are in bounds. Complete stock data archives are still required for end-to-end startup/playback testing. No hardware playthrough has been performed.
